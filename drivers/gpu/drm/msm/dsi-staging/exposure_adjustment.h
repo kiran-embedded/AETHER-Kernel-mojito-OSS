@@ -1,0 +1,80 @@
+/*
+ * An exposure adjustment driver based on Qcom DSPP for OLED devices
+ *
+ * Copyright (C) 2012-2014, The Linux Foundation. All rights reserved.
+ * Copyright (C) Sony Mobile Communications Inc. All rights reserved.
+ * Copyright (C) 2014-2018, AngeloGioacchino Del Regno <kholk11@gmail.com>
+ * Copyright (C) 2018, Devries <therkduan@gmail.com>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ */
+
+#ifndef EXPOSURE_ADJUSTMENT_H
+#define EXPOSURE_ADJUSTMENT_H
+
+#include <linux/types.h>
+
+struct dsi_panel;
+struct drm_crtc;
+
+/**
+ * @ELVSS_OFF_THRESHOLD: Minimum backlight threshold for disable smart elvss
+ * @EXPOSURE_ADJUSTMENT_MIN: Minimum available PCC coefficient for OLED panel
+ */
+#define ELVSS_OFF_THRESHOLD        610
+#define EXPOSURE_ADJUSTMENT_MIN    2048
+
+/* PCC coefficient when exposure is 255 */
+#define EXPOSURE_ADJUSTMENT_MAX    35700
+/* Scale for the PCC coefficient with elvss backlight range */
+#define PCC_BACKLIGHT_SCALE \
+(EXPOSURE_ADJUSTMENT_MAX - EXPOSURE_ADJUSTMENT_MIN) / ELVSS_OFF_THRESHOLD
+
+#ifdef CONFIG_EXPOSURE_ADJUSTMENT
+void ea_panel_init(struct dsi_panel *panel);
+void ea_panel_reset(void);
+void ea_panel_mode_ctrl(struct dsi_panel *panel, bool enable);
+bool ea_panel_is_enabled(void);
+bool ea_panel_pcc_is_dim_active(struct drm_crtc *crtc);
+u32 ea_panel_calc_backlight(u32 bl_lvl);
+void ea_panel_cache_user_pcc(struct drm_crtc *crtc, uint64_t val);
+void ea_panel_reapply_pcc(void);
+#else
+static inline void ea_panel_init(struct dsi_panel *panel)
+{
+}
+static inline void ea_panel_reset(void)
+{
+}
+static inline void ea_panel_mode_ctrl(struct dsi_panel *panel, bool enable)
+{
+}
+static inline bool ea_panel_is_enabled(void)
+{
+	return false;
+}
+static inline bool ea_panel_pcc_is_dim_active(struct drm_crtc *crtc)
+{
+	return false;
+}
+static inline u32 ea_panel_calc_backlight(u32 bl_lvl)
+{
+	return bl_lvl;
+}
+static inline void ea_panel_cache_user_pcc(struct drm_crtc *crtc, uint64_t val)
+{
+}
+static inline void ea_panel_reapply_pcc(void)
+{
+}
+#endif
+
+#endif /* EXPOSURE_ADJUSTMENT_H */

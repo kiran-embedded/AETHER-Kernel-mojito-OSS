@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-2.0
+#
+# AETHER Kernel Sandwiched Control Subsystem Makefile
+# Author: Kiran_Embedded
+#
+
+obj-y += aether_core.o \
+         aether_battery.o \
+         aether_batt_sensor_cell.o \
+         aether_batt_sensor_body.o \
+         aether_batt_sensor_pmic.o \
+         aether_batt_ml_model.o \
+         aether_audio.o \
+         aether_display.o \
+         aether_perf.o \
+         aether_cpu_engine.o \
+         aether_gpu_engine.o \
+         aether_thermal.o \
+         aether_thermal_budget.o \
+         aether_thermal_aptc.o

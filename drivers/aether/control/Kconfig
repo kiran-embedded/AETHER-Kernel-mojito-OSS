@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config AETHER_MODULAR_CONTROL
+	bool "AETHER Modular Control Framework"
+	depends on AETHER_ENGINE
+	default y
+	help
+	  Provides a unified, secure, type-safe hardware control framework
+	  and zero-fork low-latency telemetry interface for AETHER Kernel.
+	  Integrates with /dev/aether_ctl, sysfs, and WebUI v1.8+.
+
+	  If unsure, say Y.
