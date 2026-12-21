@@ -48,6 +48,7 @@ struct boost_dev {
 	struct delayed_work input_unboost;
 	struct delayed_work max_unboost;
 	wait_queue_head_t boost_waitq;
+	atomic_long_t input_boost_expires;
 	atomic_long_t max_boost_expires;
 	unsigned long state;
 };
@@ -75,21 +76,42 @@ static struct df_boost_drv df_boost_drv_g __read_mostly = {
 	BOOST_DEV_INIT(df_boost_drv_g, DEVFREQ_MSM_CPUBW)
 };
 
-static void __devfreq_boost_kick(struct boost_dev *b)
+static void __devfreq_boost_kick_for(struct boost_dev *b,
+				     unsigned int duration_ms,
+				     bool bypass_kprofiles)
 {
+	unsigned long boost_jiffies = msecs_to_jiffies(duration_ms);
+	unsigned long curr_expires, new_expires;
+
 	if (!READ_ONCE(b->df) || !devfreq_boost_enabled || test_bit(SCREEN_OFF, &b->state))
 		return;
 
 #ifdef CONFIG_KPROFILES
 	/* Skip input boost in battery saver profile for maximum SOT */
-	if (kp_active_mode() == 1)
+	if (!bypass_kprofiles && kp_active_mode() == 1)
 		return;
 #endif
 
+	do {
+		curr_expires = atomic_long_read(&b->input_boost_expires);
+		new_expires = jiffies + boost_jiffies;
+
+		/* Don't let a shorter touch boost trim an active deep-sleep floor */
+		if (test_bit(INPUT_BOOST, &b->state) &&
+		    time_after(curr_expires, new_expires))
+			return;
+	} while (atomic_long_cmpxchg(&b->input_boost_expires, curr_expires,
+				     new_expires) != curr_expires);
+
 	set_bit(INPUT_BOOST, &b->state);
 	if (!mod_delayed_work(system_unbound_wq, &b->input_unboost,
-		msecs_to_jiffies(devfreq_boost_duration)))
+			      boost_jiffies))
 		wake_up(&b->boost_waitq);
+}
+
+static void __devfreq_boost_kick(struct boost_dev *b)
+{
+	__devfreq_boost_kick_for(b, devfreq_boost_duration, false);
 }
 
 void devfreq_boost_kick(enum df_device device)
@@ -156,6 +178,7 @@ static void devfreq_input_unboost(struct work_struct *work)
 					   typeof(*b), input_unboost);
 
 	clear_bit(INPUT_BOOST, &b->state);
+	atomic_long_set(&b->input_boost_expires, jiffies);
 	wake_up(&b->boost_waitq);
 }
 
@@ -220,6 +243,9 @@ static int devfreq_boost_thread(void *data)
 }
 
 #define DEVFREQ_NORMAL_WAKE_BOOST_MS 60
+#define DEVFREQ_WAKE_THRESHOLD_NS (10ULL * NSEC_PER_SEC)
+#define DEVFREQ_DEEP_SLEEP_THRESHOLD_NS (60ULL * NSEC_PER_SEC)
+#define DEVFREQ_DEEP_SLEEP_FLOOR_MS 350
 
 static u64 sleep_offset_at_off;
 static unsigned int active_wake_dur_ms = DEVFREQ_NORMAL_WAKE_BOOST_MS;
@@ -229,6 +255,7 @@ static int msm_drm_notifier_cb(struct notifier_block *nb, unsigned long action,
 {
 	struct df_boost_drv *d = container_of(nb, typeof(*d), msm_drm_notif);
 	struct msm_drm_notifier *evdata = data;
+	bool deep_sleep_wake = false;
 	int i, *blank;
 
 	if (action != MSM_DRM_EARLY_EVENT_BLANK && action != MSM_DRM_EVENT_BLANK)
@@ -245,9 +272,11 @@ static int msm_drm_notifier_cb(struct notifier_block *nb, unsigned long action,
 			u64 slept_ns = (now_off > sleep_offset_at_off) ?
 				       (now_off - sleep_offset_at_off) : 0;
 
-			active_wake_dur_ms = (slept_ns > NSEC_PER_SEC) ?
+			active_wake_dur_ms = (slept_ns >= DEVFREQ_WAKE_THRESHOLD_NS) ?
 					     devfreq_wake_boost_duration :
 					     DEVFREQ_NORMAL_WAKE_BOOST_MS;
+			deep_sleep_wake =
+				(slept_ns >= DEVFREQ_DEEP_SLEEP_THRESHOLD_NS);
 		}
 	} else if (*blank == MSM_DRM_BLANK_POWERDOWN) {
 		if (!test_bit(SCREEN_OFF, &d->devices[0].state))
@@ -261,6 +290,10 @@ static int msm_drm_notifier_cb(struct notifier_block *nb, unsigned long action,
 		if (*blank == MSM_DRM_BLANK_UNBLANK) {
 			clear_bit(SCREEN_OFF, &b->state);
 			__devfreq_boost_kick_max(b, active_wake_dur_ms);
+			if (deep_sleep_wake)
+				__devfreq_boost_kick_for(b,
+						DEVFREQ_DEEP_SLEEP_FLOOR_MS,
+						true);
 		} else if (*blank == MSM_DRM_BLANK_POWERDOWN) {
 			set_bit(SCREEN_OFF, &b->state);
 			wake_up(&b->boost_waitq);

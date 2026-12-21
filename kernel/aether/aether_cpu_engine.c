@@ -177,6 +177,22 @@ void aether_cpu_engine_bypass(void)
 					     AETHER_SILVER_FMAX_KHZ, true);
 }
 
+/*
+ * Reset Aether's cached cap bookkeeping when entering an active thermal mode
+ * from bypass/Stock. Forces the next apply_caps() call to rewrite the cooling
+ * device state even if the previous cached values matched max frequency, so
+ * limits installed by stock mi_thermald/thermal-engine cannot linger.
+ */
+void aether_cpu_engine_reset_for_mode(void)
+{
+	cpu_cur_opp = 0;
+	silver_cur_opp = 0;
+	cpu_thermal_pressure = 0;
+	cpu_applied_gold_khz = 0;
+	cpu_applied_silver_khz = 0;
+	cpu_caps_owned = false;
+}
+
 void aether_cpu_engine_emergency(int peak_mc, bool force_refresh, ktime_t now_kt)
 {
 	cpu_cur_opp = (peak_mc >= AETHER_EMERGENCY_TEMP_MC) ?

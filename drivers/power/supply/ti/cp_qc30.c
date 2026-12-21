@@ -151,7 +151,7 @@ static int cp_get_effective_fcc_val(pm_t pm_state)
 
 	effective_fcc_val = get_effective_result(pm_state.fcc_votable);
 	effective_fcc_val = effective_fcc_val / 1000;
-	pr_info("effective_fcc_val: %d\n", effective_fcc_val);
+	pr_debug("effective_fcc_val: %d\n", effective_fcc_val);
 	return effective_fcc_val;
 }
 
@@ -168,7 +168,7 @@ static int cp_get_effective_usb_icl_val(void)
 	}
 
 	effective_usb_icl_val = get_effective_result(pm_state.usb_icl_votable);
-	pr_info("effective_usb_icl_val: %d voted by:%s\n", effective_usb_icl_val, get_effective_client(pm_state.usb_icl_votable));
+	pr_debug("effective_usb_icl_val: %d voted by:%s\n", effective_usb_icl_val, get_effective_client(pm_state.usb_icl_votable));
 	return effective_usb_icl_val;
 }
 
@@ -214,7 +214,7 @@ static int qc3_get_bms_fastcharge_mode(void)
 	rc = power_supply_get_property(pm_state.bms_psy,
 				POWER_SUPPLY_PROP_FASTCHARGE_MODE, &pval);
 	if (rc < 0) {
-		pr_info("Couldn't get fastcharge mode:%d\n", rc);
+		pr_debug("Couldn't get fastcharge mode:%d\n", rc);
 		return 0;
 	}
 
@@ -227,7 +227,7 @@ static int qc3_get_bms_fastcharge_mode(void)
 /* get thermal level from battery power supply property */
 static int qc3_get_batt_current_thermal_level(int *level)
 {
-	int ret, rc;
+	int ret;
 	struct power_supply *psy;
 	union power_supply_propval val = {0,};
 
@@ -238,15 +238,15 @@ static int qc3_get_batt_current_thermal_level(int *level)
 	ret = power_supply_get_property(psy,
 			POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT, &val);
 
-	if (rc < 0) {
-		pr_info("Couldn't get themal level:%d\n", rc);
-		return rc;
+	if (ret < 0) {
+		pr_debug("Couldn't get thermal level:%d\n", ret);
+		return ret;
 	}
 
 	pr_debug("val.intval: %d\n", val.intval);
 
 	*level = val.intval;
-	return rc;
+	return ret;
 }
 
 /* determine whether to disable cp according to jeita status */
@@ -319,7 +319,7 @@ static void cp_get_batt_capacity(void)
 			POWER_SUPPLY_PROP_CAPACITY, &val);
 	if (!ret)
 		pm_state.capacity = val.intval;
-	pr_info("capacity %d\n", pm_state.capacity);
+	pr_debug("capacity %d\n", pm_state.capacity);
 }
 
 static void cp_update_fc_status(void)
@@ -560,7 +560,7 @@ static int cp_tune_vbus_volt(bool up)
 	ret = power_supply_set_property(psy,
 			POWER_SUPPLY_PROP_DP_DM_BQ, &val);
 
-	pr_info("tune adapter voltage %s %s\n", up ? "up" : "down",
+	pr_debug("tune adapter voltage %s %s\n", up ? "up" : "down",
 			ret ? "fail" : "successfully");
 
 	return ret;
@@ -575,13 +575,13 @@ static int cp_reset_vbus_volt(void)
 	union power_supply_propval val = {0,};
 	if (pm_state.usb_type == POWER_SUPPLY_TYPE_USB_HVDCP_3P5) {
 		cp_update_fc_status();
-		pr_err("vbat=%d,vbus=%d\n", pm_state.bq2597x.vbat_volt, pm_state.bq2597x.vbus_volt);
+		pr_debug("vbat=%d,vbus=%d\n", pm_state.bq2597x.vbat_volt, pm_state.bq2597x.vbus_volt);
 		while (pm_state.bq2597x.vbus_volt > 6550) {
 			cp_tune_vbus_volt(VOLT_DOWN);
 			cp_update_fc_status();
 			qc3p5_reset_vbus_retry++;
 			usleep_range(10000, 10010);
-			pr_err("qc3p5_reset_vbus_retry=%d,vbus=%d\n", qc3p5_reset_vbus_retry, pm_state.bq2597x.vbus_volt);
+			pr_debug("qc3p5_reset_vbus_retry=%d,vbus=%d\n", qc3p5_reset_vbus_retry, pm_state.bq2597x.vbus_volt);
 			if (qc3p5_reset_vbus_retry > 300) {
 				pr_err("Failed to reset qc3.5 adapter volt to 6.55v or less\n");
 				break;
@@ -597,7 +597,7 @@ static int cp_reset_vbus_volt(void)
 		ret = power_supply_set_property(psy,
 				POWER_SUPPLY_PROP_DP_DM_BQ, &val);
 
-		pr_info("reset vbus volt %s\n", ret ? "fail" : "successfully");
+		pr_debug("reset vbus volt %s\n", ret ? "fail" : "successfully");
 	}
 	return ret;
 
@@ -653,7 +653,7 @@ static int cp_get_qc_hvdcp3_type(void)
 			POWER_SUPPLY_PROP_HVDCP3_TYPE, &val);
 	if (!ret)
 		pm_state.hvdcp3_type = val.intval;
-	pr_info("hvdcp3 type %d\n", pm_state.hvdcp3_type);
+	pr_debug("hvdcp3 type %d\n", pm_state.hvdcp3_type);
 	return ret;
 }
 
@@ -680,7 +680,7 @@ static int cp_flash2_charge(unsigned int port)
 	pr_debug("bat_volt_lp_lmt = %d\n", sys_config.bat_volt_lp_lmt);
 	pr_debug("ibus_limit: %d\n", ibus_limit);
 
-	pr_info("vbus=%d, ibus=%d, vbat=%d, ibat=%d, ibus_target_val=%d\n",
+	pr_debug("vbus=%d, ibus=%d, vbat=%d, ibat=%d, ibus_target_val=%d\n",
 				pm_state.bq2597x.vbus_volt,
 				pm_state.bq2597x.ibus_curr,
 				pm_state.bq2597x.vbat_volt,
@@ -710,13 +710,13 @@ static int cp_flash2_charge(unsigned int port)
 				ibus_lmt_change_timer = 0;
 				effective_fcc_val = cp_get_effective_fcc_val(pm_state);
 				effective_fcc_val -= QC3P5_BQ_TAPER_DECREASE_STEP_MA;
-				pr_err("bq set taper fcc to: %d mA\n", effective_fcc_val);
+				pr_debug("bq set taper fcc to: %d mA\n", effective_fcc_val);
 				if (!pm_state.fcc_votable)
 					pm_state.fcc_votable = find_votable("FCC");
 				if (pm_state.fcc_votable) {
 					vote(pm_state.fcc_votable, QC3P5_BQ_TAPER_FCC_VOTER,
 						true, effective_fcc_val * 1000);
-					pr_err("qc3p5_taper_fcc_voter vote ffc\n");
+					pr_debug("qc3p5_taper_fcc_voter vote ffc\n");
 				}
 			}
 		} else {
@@ -774,7 +774,7 @@ static int cp_flash2_charge(unsigned int port)
 		return -CP_ENABLE_FAIL;
 	else if (thermal_level >= MAX_THERMAL_LEVEL
 			|| pm_state.is_temp_out_fc2_range) {
-		pr_info("thermal level (%d) too high or batt temp is out of fc2 range, pm_state.is_temp_out_fc2_range:%d\n",
+		pr_debug("thermal level (%d) or jeita out of range (%d), pausing fc2\n",
 				thermal_level, pm_state.is_temp_out_fc2_range);
 		return CP_ENABLE_FAIL;
 	}
@@ -824,6 +824,7 @@ void cp_statemachine(unsigned int port)
 {
 	int ret;
 	static int tune_vbus_retry, tune_vbus_count, retry_enable_bq_count;
+	static bool thermal_wait_logged;
 	int thermal_level = 0, usb_icl_value = 0;
 	static bool recovery;
 
@@ -900,17 +901,17 @@ void cp_statemachine(unsigned int port)
 		cp_get_batt_capacity();
 		qc3_get_batt_current_thermal_level(&thermal_level);
 		pm_state.is_temp_out_fc2_range = qc3_disable_cp_by_jeita_status();
-		pr_info("is_temp_out_fc2_range:%d\n", pm_state.is_temp_out_fc2_range);
+		pr_debug("is_temp_out_fc2_range:%d\n", pm_state.is_temp_out_fc2_range);
 
 		if (pm_state.usb_type == POWER_SUPPLY_TYPE_USB_HVDCP_3
 			|| pm_state.usb_type == POWER_SUPPLY_TYPE_USB_HVDCP_3P5) {
-			pr_info("vbus_volt:%d\n", pm_state.bq2597x.vbus_volt);
+			pr_debug("vbus_volt:%d\n", pm_state.bq2597x.vbus_volt);
 			cp_reset_vbus_volt();
 			msleep(100);
 			if (thermal_level >= MAX_THERMAL_LEVEL
 					|| pm_state.is_temp_out_fc2_range) {
 				cp_move_state(CP_STATE_SW_ENTRY);
-				pr_info("thermal too high or batt temp out of range or slowly charging, waiting...\n");
+				pr_debug("thermal or jeita blocking fc2, using sw charging\n");
 			} else if (pm_state.bq2597x.vbat_volt < sys_config.min_vbat_start_flash2)
 				cp_move_state(CP_STATE_SW_ENTRY);
 			else if (pm_state.bq2597x.vbat_volt > sys_config.bat_volt_lp_lmt - 100
@@ -940,8 +941,8 @@ void cp_statemachine(unsigned int port)
 		break;
 
 	case CP_STATE_SW_ENTRY_2:
-		pr_err("vbat=%d,vbus=%d\n", pm_state.bq2597x.vbat_volt, pm_state.bq2597x.vbus_volt);
-		pr_info("enable sw charger and check enable\n");
+		pr_debug("vbat=%d,vbus=%d\n", pm_state.bq2597x.vbat_volt, pm_state.bq2597x.vbus_volt);
+		pr_debug("enable sw charger and check enable\n");
 		cp_enable_sw(true);
 		if (!pm_state.usb_icl_votable)
 			pm_state.usb_icl_votable = find_votable("USB_ICL");
@@ -954,33 +955,45 @@ void cp_statemachine(unsigned int port)
 		break;
 
 	case CP_STATE_SW_LOOP:
-		pr_err("vbat=%d,vbus=%d\n", pm_state.bq2597x.vbat_volt, pm_state.bq2597x.vbus_volt);
+		pr_debug("vbat=%d,vbus=%d\n", pm_state.bq2597x.vbat_volt, pm_state.bq2597x.vbus_volt);
 		qc3_get_batt_current_thermal_level(&thermal_level);
 		if (retry_enable_bq_count >= 5) {
-			pr_info("retry_enable_bq_count=%d\n", retry_enable_bq_count);
+			pr_debug("retry_enable_bq_count=%d\n", retry_enable_bq_count);
 			break;
 		}
 
 		pm_state.is_temp_out_fc2_range = qc3_disable_cp_by_jeita_status();
-		if (thermal_level < MAX_THERMAL_LEVEL && !pm_state.is_temp_out_fc2_range && recovery) {
-			if (tune_vbus_count >= 2) {
-				pr_info("unsupport qc3, use sw charging\n");
-				break;
+		if (thermal_level >= MAX_THERMAL_LEVEL || pm_state.is_temp_out_fc2_range) {
+			if (!thermal_wait_logged) {
+				thermal_wait_logged = true;
+				pr_info("CP waiting: thermal=%d jeita=%d (using sw charger)\n",
+					thermal_level, pm_state.is_temp_out_fc2_range);
 			}
-			tune_vbus_count++;
-			pr_info("thermal or batt temp recovery...\n");
-			recovery = false;
 		} else {
-			pr_info("thermal(%d) too high or batt temp out of range\n", thermal_level);
+			if (thermal_wait_logged) {
+				thermal_wait_logged = false;
+				pr_info("CP thermal recovered (thermal=%d), retrying fc2\n",
+					thermal_level);
+			}
+			if (recovery) {
+				if (tune_vbus_count >= 2) {
+					pr_debug("unsupport qc3, use sw charging\n");
+					break;
+				}
+				tune_vbus_count++;
+				pr_debug("thermal or batt temp recovery...\n");
+				recovery = false;
+			}
 		}
 		cp_get_batt_capacity();
 		if (pm_state.bq2597x.vbat_volt > sys_config.bat_volt_lp_lmt - 100
 					|| pm_state.capacity >= HIGH_CAPACITY_TRH) {
 				pm_state.sw_near_cv = true;
 		}
-		if (!pm_state.sw_near_cv && !recovery) {
+		if (!pm_state.sw_near_cv && !recovery &&
+		    thermal_level < MAX_THERMAL_LEVEL && !pm_state.is_temp_out_fc2_range) {
 			if (pm_state.bq2597x.vbat_volt > sys_config.min_vbat_start_flash2) {
-				pr_info("battery volt: %d is ok, proceeding to flash charging...\n",
+				pr_debug("battery volt: %d is ok, proceeding to flash charging...\n",
 					pm_state.bq2597x.vbat_volt);
 				usb_icl_value = cp_get_effective_usb_icl_val();
 				if (pm_state.usb_icl_votable && (usb_icl_value > QC3_CHARGER_ICL))
@@ -1029,7 +1042,7 @@ void cp_statemachine(unsigned int port)
 
 		cp_update_fc_status();
 		target_vbus = pm_state.bq2597x.vbat_volt * 2 + BUS_VOLT_INIT_UP;
-		pr_info("FLASH2_ENTRY_1: vbat=%d, vbus=%d, target=%d, retry=%d\n",
+		pr_debug("FLASH2_ENTRY_1: vbat=%d, vbus=%d, target=%d, retry=%d\n",
 			pm_state.bq2597x.vbat_volt, pm_state.bq2597x.vbus_volt, target_vbus, tune_vbus_retry);
 
 		if (pm_state.bq2597x.vbus_volt < (target_vbus - 80)) {
@@ -1060,11 +1073,11 @@ void cp_statemachine(unsigned int port)
 	case CP_STATE_FLASH2_ENTRY_3:
 		if (pm_state.bq2597x.vbus_volt >
 				(pm_state.bq2597x.vbat_volt * 2 + BUS_VOLT_INIT_UP + 200)) {
-			pr_info("vbus volt is too high (%d mV), tune down\n", pm_state.bq2597x.vbus_volt);
+			pr_debug("vbus volt is too high (%d mV), tune down\n", pm_state.bq2597x.vbus_volt);
 			cp_tune_vbus_volt(VOLT_DOWN);
 		} else if (pm_state.bq2597x.vbus_volt <
 				(pm_state.bq2597x.vbat_volt * 2 + BUS_VOLT_INIT_UP - 100)) {
-			pr_info("vbus volt is too low (%d mV), tune up\n", pm_state.bq2597x.vbus_volt);
+			pr_debug("vbus volt is too low (%d mV), tune up\n", pm_state.bq2597x.vbus_volt);
 			cp_tune_vbus_volt(VOLT_UP);
 		} else {
 			pr_info("vbat volt is ok, enable flash charging\n");
@@ -1119,7 +1132,7 @@ void cp_statemachine(unsigned int port)
 		break;
 
 	case CP_STATE_STOP_CHARGE:
-		pr_err("Stop charging\n");
+		pr_debug("Stop charging\n");
 		if (pm_state.bq2597x.charge_enabled) {
 			cp_enable_fc(false);
 			cp_check_fc_enabled();
@@ -1139,6 +1152,8 @@ void cp_statemachine(unsigned int port)
 
 static void cp_workfunc(struct work_struct *work)
 {
+	unsigned int delay_ms;
+
 	if (aether_is_bypass_active()) {
 		if (pm_state.bq2597x.charge_enabled) {
 			cp_enable_fc(false);
@@ -1168,10 +1183,23 @@ static void cp_workfunc(struct work_struct *work)
 		return;
 	}
 
-	if (pm_state.usb_type == POWER_SUPPLY_TYPE_USB_HVDCP_3)
-		schedule_delayed_work(&pm_state.qc3_pm_work, msecs_to_jiffies(100));
+	/*
+	 * Waiting/terminal states must not poll the adapter at 80-100 ms:
+	 * SW_LOOP is the intentional wait state for thermal/JEITA/near-CV
+	 * handover and STOP_CHARGE is terminal. Only adapter-tune states need
+	 * the fast cadence.
+	 */
+	if (pm_state.state == CP_STATE_SW_LOOP ||
+	    pm_state.state == CP_STATE_STOP_CHARGE)
+		delay_ms = 1000;
+	else if (pm_state.usb_type == POWER_SUPPLY_TYPE_USB_HVDCP_3)
+		delay_ms = 100;
 	else if (pm_state.usb_type == POWER_SUPPLY_TYPE_USB_HVDCP_3P5)
-		schedule_delayed_work(&pm_state.qc3_pm_work, msecs_to_jiffies(80));
+		delay_ms = 80;
+	else
+		return;
+
+	schedule_delayed_work(&pm_state.qc3_pm_work, msecs_to_jiffies(delay_ms));
 }
 
 static int cp_qc30_notifier_call(struct notifier_block *nb,

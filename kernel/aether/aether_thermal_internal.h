@@ -93,6 +93,7 @@ bool aether_cpu_engine_is_locked_2208_debounced(ktime_t now_kt);
 void aether_cpu_engine_apply_caps(unsigned int gold_khz, unsigned int silver_khz,
 				  bool force_sync);
 void aether_cpu_engine_bypass(void);
+void aether_cpu_engine_reset_for_mode(void);
 void aether_cpu_engine_emergency(int peak_mc, bool force_refresh, ktime_t now_kt);
 void aether_cpu_engine_step(int cur_temp_mc, int eff_target_mc, int slope_mc_s,
 			    int aptc_gold_opp, int batt_tier, int batt_cpu_opp,

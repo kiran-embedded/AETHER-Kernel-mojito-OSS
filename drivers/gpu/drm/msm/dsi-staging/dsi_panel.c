@@ -500,7 +500,7 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 
 	if (gpio_is_valid(panel->reset_config.reset_gpio)) {
 		gpio_set_value(panel->reset_config.reset_gpio, 0);
-		pr_err("%s: lcd-reset_gpio = 0\n", __func__);
+		pr_debug("%s: lcd-reset_gpio = 0\n", __func__);
 	}
 
 	if (gpio_is_valid(panel->reset_config.lcd_mode_sel_gpio))
@@ -793,7 +793,7 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 
 	r_brightness = bl_lvl;
 
-	pr_info("panel backlight type:%d lvl:%d\n", bl->type, bl_lvl);
+	pr_debug("panel backlight type:%d lvl:%d\n", bl->type, bl_lvl);
 	switch (bl->type) {
 	case DSI_BACKLIGHT_WLED:
 		rc = backlight_device_set_brightness(bl->raw_bd, bl_lvl);

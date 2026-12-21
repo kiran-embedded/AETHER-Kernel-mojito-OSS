@@ -111,11 +111,6 @@
 
 #define HSTX_TRIMSIZE			4
 
-#undef dev_dbg
-#define dev_dbg dev_err
-#undef pr_debug
-#define pr_debug pr_err
-
 
 static unsigned int tune1;
 module_param(tune1, uint, 0644);
@@ -542,7 +537,7 @@ static int qusb_phy_init(struct usb_phy *phy)
 	}
 	for (i = 0; i < qphy->init_seq_len; i = i+2) {
 		//pr_debug("write 0x%02x to 0x%02x\n", qphy->qusb_phy_init_seq[i], qphy->qusb_phy_init_seq[i+1]);
-		pr_err("yangyangyang:write 0x%02x to 0x%02x\n", qphy->qusb_phy_init_seq[i], qphy->qusb_phy_init_seq[i+1]);
+		pr_debug("yangyangyang:write 0x%02x to 0x%02x\n", qphy->qusb_phy_init_seq[i], qphy->qusb_phy_init_seq[i+1]);
 	}
 	/*
 	 * Check for EFUSE value only if tune2_efuse_reg is available
@@ -1034,7 +1029,7 @@ static int qusb_phy_probe(struct platform_device *pdev)
 	const char *phy_type;
 	bool hold_phy_reset;
 	u32 temp;
-    dev_err(dev, "yangyangyang:phy-msm-qusb probe\n");
+    dev_dbg(dev, "yangyangyang:phy-msm-qusb probe\n");
 	qphy = devm_kzalloc(dev, sizeof(*qphy), GFP_KERNEL);
 	if (!qphy)
 		return -ENOMEM;

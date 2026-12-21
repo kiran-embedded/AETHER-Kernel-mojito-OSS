@@ -82,12 +82,12 @@ void elliptic_data_print_debug_counters(struct elliptic_data *elliptic_data)
 
 	if (elliptic_data->userspace_read_total !=
 		elliptic_data->isr_write_total) {
-		EL_PRINT_I("user space reads / isr writes : %u / %u",
+		pr_debug("user space reads / isr writes : %u / %u",
 			elliptic_data->userspace_read_total,
 			elliptic_data->isr_write_total);
 	}
 
-	EL_PRINT_I("total isr fifo discarded frame count : %u",
+	pr_debug("total isr fifo discarded frame count : %u",
 		elliptic_data->isr_fifo_discard_total);
 }
 

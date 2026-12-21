@@ -93,6 +93,7 @@ static u32 aether_authorized_client_uids[AETHER_MAX_ALLOWED_UIDS];
 static int aether_authorized_client_count;
 static struct aether_auth_session_entry aether_auth_sessions[AETHER_MAX_AUTH_SESSIONS];
 static int aether_auth_session_next;
+static u8 aether_runtime_auth_secret[32];
 
 static const u32 aether_sha256_k[64] = {
 	0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U,
@@ -395,8 +396,8 @@ static bool aether_is_qs_companion_node(const char *name)
 /*
  * aether_attr_is_visible:
  * Enforces strict root-only sysfs permissions (0600/0400/0200) for all core
- * and tuning nodes, while allowing QS companion nodes (0666) and rootless
- * client handshake nodes (0444/0222) to be opened by com.aether.service.
+ * and tuning nodes, while allowing QS companion nodes (0664) and rootless
+ * client handshake nodes (0444/0220) to be opened by com.aether.service.
  * In-kernel aether_caller_allowed() blocks all unauthorized callers with -EACCES.
  */
 umode_t aether_attr_is_visible(struct kobject *kobj, struct attribute *attr, int n)
@@ -413,13 +414,14 @@ umode_t aether_attr_is_visible(struct kobject *kobj, struct attribute *attr, int
 		    strcmp(attr->name, "vault_key") == 0)
 			return 0400;
 		if (strcmp(attr->name, "client_challenge") == 0 ||
+		    strcmp(attr->name, "auth_secret") == 0 ||
 		    strcmp(attr->name, "measured_fps") == 0 ||
 		    strcmp(attr->name, "fps") == 0)
 			return 0444;
 		if (strcmp(attr->name, "client_auth") == 0)
-			return 0222;
+			return 0220;
 		if (aether_is_qs_companion_node(attr->name))
-			return 0666;
+			return 0664;
 	}
 
 	if (mode & S_IWUSR)
@@ -461,6 +463,46 @@ extern uid_t ksu_get_aether_control_uid(void);
 extern uid_t ksu_get_aether_service_uid(void);
 extern uid_t ksu_get_aether_fps_uid(void);
 #endif
+
+static bool aether_is_companion_uid(uid_t uid)
+{
+#ifdef CONFIG_KSU
+	if (uid >= 10000) {
+		uid_t appid = uid % 100000U;
+		uid_t c_uid = ksu_get_aether_control_uid();
+		uid_t s_uid = ksu_get_aether_service_uid();
+		uid_t f_uid = ksu_get_aether_fps_uid();
+		return (c_uid >= 10000 && appid == c_uid) ||
+		       (s_uid >= 10000 && appid == s_uid) ||
+		       (f_uid >= 10000 && appid == f_uid);
+	}
+#else
+	(void)uid;
+#endif
+	return false;
+}
+
+static ssize_t auth_secret_show(struct kobject *kobj,
+				struct kobj_attribute *attr, char *buf)
+{
+	static const char hexd[] = "0123456789abcdef";
+	char hex[65];
+	uid_t uid = current_uid().val;
+	int i;
+
+	if (current->ptrace)
+		return -EACCES;
+	if (uid != 0 && !aether_is_companion_uid(uid))
+		return -EACCES;
+
+	for (i = 0; i < 32; i++) {
+		hex[i * 2] = hexd[(aether_runtime_auth_secret[i] >> 4) & 0xF];
+		hex[i * 2 + 1] = hexd[aether_runtime_auth_secret[i] & 0xF];
+	}
+	hex[64] = '\0';
+	return scnprintf(buf, PAGE_SIZE, "%s\n", hex);
+}
+static struct kobj_attribute auth_secret_attr = __ATTR_RO(auth_secret);
 
 static ssize_t client_auth_store(struct kobject *kobj,
 				 struct kobj_attribute *attr,
@@ -506,8 +548,7 @@ static ssize_t client_auth_store(struct kobject *kobj,
 	}
 	memzero_explicit(tmp, sizeof(tmp));
 
-	if (hex2bin(secret, AETHER_AUTH_SECRET, 32) < 0)
-		return -EINVAL;
+	memcpy(secret, aether_runtime_auth_secret, sizeof(secret));
 
 	now = ktime_get_boottime_ns();
 	spin_lock_irqsave(&aether_auth_lock, flags);
@@ -637,8 +678,7 @@ static ssize_t auth_session_store(struct kobject *kobj,
 		return -EINVAL;
 	}
 	memzero_explicit(tmp, sizeof(tmp));
-	if (hex2bin(secret, AETHER_AUTH_SECRET, 32) < 0)
-		return -EINVAL;
+	memcpy(secret, aether_runtime_auth_secret, sizeof(secret));
 
 	now = ktime_get_boottime_ns();
 	spin_lock_irqsave(&aether_auth_lock, flags);
@@ -1016,6 +1056,7 @@ static struct kobj_attribute adrenoboost_attr = __ATTR_RW(adrenoboost);
 static struct attribute *aether_core_attrs[] = {
 	&auth_challenge_attr.attr,
 	&auth_session_attr.attr,
+	&auth_secret_attr.attr,
 	&client_challenge_attr.attr,
 	&client_auth_attr.attr,
 	&allowed_uids_attr.attr,
@@ -1097,6 +1138,9 @@ static void aether_boot_reflex_work_fn(struct work_struct *work)
 static int __init aether_core_init(void)
 {
 	int ret;
+
+	get_random_bytes(aether_runtime_auth_secret,
+			 sizeof(aether_runtime_auth_secret));
 
 	/* Create root /sys/kernel/aether sysfs directory */
 	aether_kobj = kobject_create_and_add("aether", kernel_kobj);

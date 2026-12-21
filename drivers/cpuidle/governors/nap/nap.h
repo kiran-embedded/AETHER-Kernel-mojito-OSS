@@ -111,6 +111,25 @@ static inline s64 nap_latency_req(unsigned int cpu)
  * ================================================================ */
 
 #define NAP_HISTORY_SIZE     8
+#define NAP_COST_BINS        16
+
+/* Governor decision mode (runtime switchable via /sys/devices/system/cpu/nap/mode) */
+enum nap_gov_mode {
+	NAP_MODE_SURVIVAL = 0,	/* Original v0.5.0 ordinal survival decision */
+	NAP_MODE_COST     = 1,	/* v0.7-inspired energy vs. latency cost model */
+};
+
+/* Upstream v0.7.0 power profiles (latency weight in milli-units) */
+enum nap_power_profile {
+	NAP_PROFILE_BALANCED    = 0,	/* 3000  (3.000) */
+	NAP_PROFILE_PERFORMANCE = 1,	/* 57143 (57.143) */
+	NAP_PROFILE_POWERSAVE   = 2,	/* 2143  (2.143) */
+	NAP_PROFILE_CUSTOM      = 3,
+};
+
+#define NAP_WEIGHT_BALANCED_MILLI     3000u
+#define NAP_WEIGHT_PERFORMANCE_MILLI  57143u
+#define NAP_WEIGHT_POWERSAVE_MILLI    2143u
 
 /* Refresh interval for the cached minimum-valid-state lookup.  HZ
  * jiffies (1 s) bounds staleness from sysfs/runtime state-disable
@@ -124,6 +143,10 @@ struct nap_stats {
 	u64 total_residency_ns;
 	u64 overshoot_count;
 	u64 learn_count;
+	u64 cost_selects;
+	u64 survival_selects;
+	u64 surprise_wakeups;
+	u64 timer_wakeups;
 };
 
 struct nap_cpu_data {
@@ -195,7 +218,7 @@ struct nap_cpu_data {
 	int   learn_counter;
 	bool reset_pending;		/* set by sysfs, consumed by nap_select */
 
-	/* Integer Q16.16 fixed-point NN state (used when may_use_simd() is false) */
+	/* Pure integer Q16.16 fixed-point NN state (used when may_use_simd() is false) */
 	s32 int_log_history[NAP_HISTORY_SIZE];
 	s32 int_log2_tres[CPUIDLE_STATE_MAX];
 	s32 int_bin_count[CPUIDLE_STATE_MAX];
@@ -208,6 +231,18 @@ struct nap_cpu_data {
 	s32 int_b_out;
 	s32 int_thr_ord[NAP_NUM_CUTS];
 	bool int_initialized;
+
+	/* v0.7-inspired cost model & surprise-wakeup hazard state (integer only) */
+	u8  gov_mode;				/* enum nap_gov_mode */
+	u8  power_profile;			/* enum nap_power_profile */
+	unsigned int latency_weight_milli;	/* weight of 1 us delay vs energy scale */
+	u32 int_state_pwr[CPUIDLE_STATE_MAX];	/* relative power (state 0 = 1000) */
+	u32 int_state_entry_e[CPUIDLE_STATE_MAX]; /* entry/exit energy cost */
+	u32 int_state_exit_us[CPUIDLE_STATE_MAX]; /* driver exit latency (us) */
+	u32 int_lat_penalty_q8[CPUIDLE_STATE_MAX]; /* learned overshoot penalty (Q8 us) */
+	u32 int_surprise_hist[NAP_COST_BINS];	/* decayed surprise-wakeup histogram (Q8) */
+	u32 int_surprise_total;			/* sum of int_surprise_hist */
+	u64 last_sleep_length_ns;		/* timer horizon at last select */
 
 	/* sysfs statistics */
 	struct nap_stats stats;

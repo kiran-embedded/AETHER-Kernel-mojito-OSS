@@ -63,6 +63,7 @@ static const unsigned int batt_tier_silver_khz[] = {
 static DEFINE_MUTEX(aether_thermal_lock);
 
 static int aether_thermal_mode = AETHER_THERMAL_PREDICTIVE_PD;
+static bool aether_mode_transition;
 static int aether_target_temp_c = AETHER_DEFAULT_TARGET_TEMP_C;
 static int aether_eff_target_c = AETHER_DEFAULT_TARGET_TEMP_C;
 static int aether_gpu_target_temp_c = AETHER_DEFAULT_GPU_TARGET_C;
@@ -379,7 +380,7 @@ static void aether_thermal_work_fn(struct work_struct *work)
 	int cur_temp_mc, slope_mc_s, gpu_temp_mc, gpu_slope_mc_s;
 	int soc_opp = 0, batt_opp = 0, soc_gpu_tier = 0;
 	bool locked_2208, force_refresh = false, need_hbm_off = false;
-	bool screen_off_stop = false;
+	bool screen_off_stop = false, mode_changed = false;
 	int hbm_batt_mc = 0;
 	int next_delay_ms;
 
@@ -388,6 +389,27 @@ static void aether_thermal_work_fn(struct work_struct *work)
 	mode = aether_thermal_mode;
 	user_target_c = aether_target_temp_c;
 	user_gpu_target_c = aether_gpu_target_temp_c;
+	if (aether_mode_transition) {
+		aether_mode_transition = false;
+		force_refresh = true;
+		mode_changed = true;
+	}
+	/*
+	 * Mode-change cap resync runs here in the workqueue instead of the
+	 * sysfs store path, keeping mode_store() free of sleeping cooling/KGSL
+	 * calls. force_refresh makes the normal step below rewrite the cooling
+	 * device state even when cached values already match.
+	 */
+	if (mode_changed) {
+		if (mode == AETHER_THERMAL_ESPORTS ||
+		    mode == AETHER_THERMAL_DISABLED) {
+			aether_cpu_engine_bypass();
+			aether_cpu_engine_apply_caps(aether_gold_opps[0],
+						     AETHER_SILVER_FMAX_KHZ, true);
+		}
+		aether_gpu_engine_force_uncap();
+		aether_thermal_aptc_reset();
+	}
 
 	/* 1. Probe sensors & acquire SoC, GPU, and Battery NTC telemetry */
 	aether_probe_thermal_zones(now_kt);
@@ -628,14 +650,14 @@ static ssize_t mode_store(struct kobject *kobj, struct kobj_attribute *attr,
 
 	mutex_lock(&aether_thermal_lock);
 	aether_thermal_mode = new_mode;
+	aether_mode_transition = true;
 	if (new_mode == AETHER_THERMAL_ESPORTS || new_mode == AETHER_THERMAL_DISABLED) {
 		aether_batt_tier = 0;
 		aether_bypass_active = true;
-		aether_cpu_engine_bypass();
-		aether_cpu_engine_apply_caps(aether_gold_opps[0],
-					     AETHER_SILVER_FMAX_KHZ, true);
-		aether_gpu_engine_force_uncap();
-		aether_thermal_aptc_reset();
+	} else {
+		aether_batt_tier = 0;
+		aether_bypass_active = false;
+		aether_cpu_engine_reset_for_mode();
 	}
 	mutex_unlock(&aether_thermal_lock);
 

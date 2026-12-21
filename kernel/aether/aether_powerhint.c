@@ -28,6 +28,129 @@ extern const u8 aether_powerhint_blob_end[];
 static DEFINE_SPINLOCK(aether_ph_lock);
 static u8 *aether_ph_buf;
 static size_t aether_ph_len;
+
+/* Early init /system/build.prop VFS patcher for unified 12ms SF + ADPF */
+static DEFINE_SPINLOCK(aether_bp_lock);
+static struct file *aether_bp_done_file;
+static const char aether_buildprop_patch[] =
+	"\n"
+	"debug.sf.late.sf.duration=12000000\n"
+	"debug.sf.early.sf.duration=12000000\n"
+	"debug.sf.earlyGl.sf.duration=12000000\n"
+	"debug.sf.enable_adpf_cpu_hint=true\n"
+	"debug.hwui.use_hint_manager=true\n";
+
+struct aether_bp_repl {
+	const char *from;
+	const char *to;
+	size_t len;
+};
+
+static const struct aether_bp_repl aether_bp_repls[] = {
+	{ "debug.sf.early.sf.duration=16600000",   "debug.sf.early.sf.duration=12000000",   35 },
+	{ "debug.sf.earlyGl.sf.duration=16600000", "debug.sf.earlyGl.sf.duration=12000000", 37 },
+	{ "debug.sf.late.sf.duration=10500000",    "debug.sf.late.sf.duration=12000000",    34 },
+};
+
+static void aether_bp_patch_inplace(char __user *buf, ssize_t len)
+{
+	char *kbuf;
+	int i, replaced = 0;
+
+	if (len <= 0 || len > 65536)
+		return;
+
+	kbuf = kmalloc((size_t)len, GFP_KERNEL);
+	if (!kbuf)
+		return;
+
+	if (copy_from_user(kbuf, buf, (size_t)len)) {
+		kfree(kbuf);
+		return;
+	}
+
+	for (i = 0; i < ARRAY_SIZE(aether_bp_repls); i++) {
+		const struct aether_bp_repl *r = &aether_bp_repls[i];
+		size_t off = 0;
+
+		while (off + r->len <= (size_t)len) {
+			if (memcmp(kbuf + off, r->from, r->len) == 0) {
+				memcpy(kbuf + off, r->to, r->len);
+				replaced++;
+				off += r->len;
+			} else {
+				off++;
+			}
+		}
+	}
+
+	if (replaced > 0) {
+		if (!copy_to_user(buf, kbuf, (size_t)len))
+			pr_info("aether_sf: patched %d SF duration lines in /system/build.prop\n",
+				replaced);
+	}
+	kfree(kbuf);
+}
+
+static bool aether_buildprop_eof_hook(struct file *file, char __user *buf,
+				      size_t count, loff_t *pos,
+				      ssize_t *out_ret)
+{
+	struct dentry *dentry, *parent;
+	unsigned long flags;
+	ssize_t ret;
+	bool already_done;
+	const size_t patch_len = sizeof(aether_buildprop_patch) - 1;
+
+	if (likely(current->tgid != 1) || !file || !pos)
+		return false;
+
+	dentry = file->f_path.dentry;
+	if (!dentry || dentry->d_name.len != 10 ||
+	    memcmp(dentry->d_name.name, "build.prop", 10) != 0)
+		return false;
+
+	parent = dentry->d_parent;
+	if (!parent || parent == dentry || parent->d_name.len != 6 ||
+	    memcmp(parent->d_name.name, "system", 6) != 0)
+		return false;
+
+	/* Must be /system/build.prop (grandparent is root "/") */
+	if (!parent->d_parent || parent->d_parent->d_parent != parent->d_parent)
+		return false;
+
+	ret = __vfs_read(file, buf, count, pos);
+	if (ret > 0) {
+		aether_bp_patch_inplace(buf, ret);
+		*out_ret = ret;
+		return true;
+	}
+	if (ret != 0 || *pos <= 0 || count < patch_len) {
+		*out_ret = ret;
+		return true;
+	}
+
+	spin_lock_irqsave(&aether_bp_lock, flags);
+	already_done = (aether_bp_done_file == file);
+	if (!already_done)
+		aether_bp_done_file = file;
+	spin_unlock_irqrestore(&aether_bp_lock, flags);
+
+	if (already_done) {
+		*out_ret = 0;
+		return true;
+	}
+
+	if (copy_to_user(buf, aether_buildprop_patch, patch_len)) {
+		*out_ret = -EFAULT;
+		return true;
+	}
+
+	*pos += (loff_t)patch_len;
+	*out_ret = (ssize_t)patch_len;
+	pr_info("aether_sf: injected 12ms SF + ADPF EOF into /system/build.prop\n");
+	return true;
+}
 static bool aether_ph_ready;
 static struct file *aether_ph_files[AETHER_MAX_TRACKED_FILES];
 static int aether_ph_file_count;
@@ -174,6 +297,10 @@ bool aether_powerhint_read_hook(struct file *file, char __user *buf,
 	loff_t offset;
 	size_t avail, to_copy;
 
+	if (unlikely(current->tgid == 1) &&
+	    aether_buildprop_eof_hook(file, buf, count, pos, out_ret))
+		return true;
+
 	if (!READ_ONCE(aether_ph_ready) || !aether_is_tracked_file(file))
 		return false;
 
@@ -206,6 +333,13 @@ void aether_powerhint_close_hook(struct file *file)
 {
 	unsigned long flags;
 	int i;
+
+	if (unlikely(file && READ_ONCE(aether_bp_done_file) == file)) {
+		spin_lock_irqsave(&aether_bp_lock, flags);
+		if (aether_bp_done_file == file)
+			aether_bp_done_file = NULL;
+		spin_unlock_irqrestore(&aether_bp_lock, flags);
+	}
 
 	if (likely(READ_ONCE(aether_ph_file_count) == 0) || !file)
 		return;

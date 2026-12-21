@@ -1,32 +1,14 @@
-# AETHER Kernel for Redmi Note 10 (`mojito` / `sunny`)
+# AETHER Kernel Source (mojito / sunny)
 
-Official open-source Linux kernel tree for **AETHER Kernel** on Xiaomi Redmi Note 10 (`mojito` / `sunny`, Qualcomm Snapdragon 678 / `sm6150`).
+Kernel source tree for Xiaomi Redmi Note 10 (`mojito` / `sunny`, Qualcomm SM6150).
 
-## Features
-- **Custom AETHER Subsystem (`kernel/aether/`):** Performance, thermal, display, audio, and battery management interfaces.
-- **CPUFreq Reflex Governor (`kernel/sched/cpufreq_reflex.c`):** Responsive frequency scaling tuned for Snapdragon 678.
-- **Memory & Storage:** MGLRU, ZRAM optimizations, and memory management tuning.
-- **KernelSU-Next & SuSFS:** Integrated root and hiding support.
-- **AnyKernel3 Packaging:** Ready-to-flash packaging configuration in `packaging/anykernel3/`.
+## License
 
-## Building
-1. Set up your ARM64 Clang/GCC toolchain.
-2. Run the build script:
-   ```bash
-   ./build_aether.sh
-   ```
-   > **Note:** Official AETHER Control App handshake secrets are excluded from this public repository. Public builds use a placeholder key in `kernel/aether/aether_core.c` and compile cleanly out of the box.
+- This kernel source is licensed under **GPL-2.0** (see [`LICENSE`](LICENSE) / [`COPYING`](COPYING)).
+- Companion apps, branding, and artwork are maintained separately and not included in this repository.
+- Provided as-is, without warranty of any kind.
 
 ## Credits
-- **Base Kernel:** [ximi-mojito/android_kernel_xiaomi_mojito](https://github.com/ximi-mojito/android_kernel_xiaomi_mojito)
-- **AETHER Kernel:** [Kiran_Embedded](https://github.com/kiran-embedded)
-- **KernelSU-Next** & **SuSFS** contributors
-- **Linux Kernel** & **Qualcomm CAF** maintainers
 
-## License & Attribution
-This kernel is licensed under the **GNU General Public License v2.0 (GPLv2)** (see [LICENSE](LICENSE)).
-
-Under GPLv2, if you use, modify, or redistribute this code or compiled binaries:
-- You **must** preserve all existing copyright notices, author attributions (`Kiran_Embedded` / AETHER Kernel), and license headers.
-- You **must** clearly state any modifications made to the original source.
-- You **must** distribute any derivative works or compiled kernels under the same **GPLv2** license with full source code available.
+- **Base Kernel:** [ximi-mojito](https://github.com/ximi-mojito/android_kernel_xiaomi_mojito)
+- **Upstream & Ecosystem:** AnyKernel3 (`osm0sis`), KernelSU & KernelSU-Next (`tiann`, `backslashxx`, `rifsxd`), SuSFS (`simonpunk`, `sidex15`), NoMount (`maxsteeel`), BORE / Reflex / NAP (`Masahito Suzuki`, `firelzrd`), Google, Qualcomm, Xiaomi.

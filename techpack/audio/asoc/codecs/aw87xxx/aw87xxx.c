@@ -1274,7 +1274,7 @@ static int aw87xxx_i2c_probe(struct i2c_client *client,
 	struct aw87xxx *aw87xxx = NULL;
 	int ret = -1;
 
-	pr_info("%s enter, dev_i2c%d@0x%02X\n", __func__,
+	pr_debug("%s enter, dev_i2c%d@0x%02X\n", __func__,
 		client->adapter->nr, client->addr);
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
 		aw_dev_err(&client->dev, "%s: check_functionality failed\n",
@@ -1377,7 +1377,7 @@ static void aw87xxx_i2c_shutdown(struct i2c_client *client)
 {
 	struct aw87xxx *aw87xxx = i2c_get_clientdata(client);
 
-	pr_info("%s enter!\n", __func__);
+	pr_debug("%s enter!\n", __func__);
 	aw87xxx_audio_off(aw87xxx);
 }
 
@@ -1412,7 +1412,7 @@ static int __init aw87xxx_pa_init(void)
 {
 	int ret;
 
-	pr_info("%s enter, driver version: %s\n", __func__,
+	pr_debug("%s enter, driver version: %s\n", __func__,
 		AW87XXX_DRIVER_VERSION);
 	ret = i2c_add_driver(&aw87xxx_i2c_driver);
 	if (ret) {
@@ -1426,7 +1426,7 @@ module_init(aw87xxx_pa_init);
 
 static void __exit aw87xxx_pa_exit(void)
 {
-	pr_info("%s enter\n", __func__);
+	pr_debug("%s enter\n", __func__);
 	i2c_del_driver(&aw87xxx_i2c_driver);
 }
 

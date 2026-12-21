@@ -789,7 +789,7 @@ static int smb5_parse_dt(struct smb5 *chip)
 		rc = smb5_charge_step_charge_init(chg, node);
 		if (!rc) {
 			for (i = 0; i < MAX_STEP_ENTRIES; i++)
-				pr_err("lct six-pin-step-chg-cfg: %duV, %duA,six-pin-step-chg-cfg_2: %duV, %duA\n",
+				pr_debug("lct six-pin-step-chg-cfg: %duV, %duA,six-pin-step-chg-cfg_2: %duV, %duA\n",
 						chg->six_pin_step_cfg[i].vfloat_step_uv,
 						chg->six_pin_step_cfg[i].fcc_step_ua,
 						chg->six_pin_step_cfg_2[i].vfloat_step_uv,
@@ -1440,6 +1440,10 @@ static int smb5_usb_main_get_prop(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_FLASH_TRIGGER:
 		rc = schgm_flash_get_vreg_ok(chg, &val->intval);
+		if (rc == -EPERM) {
+			val->intval = 0;
+			rc = 0;
+		}
 		break;
 	case POWER_SUPPLY_PROP_TOGGLE_STAT:
 		val->intval = 0;
@@ -1475,7 +1479,7 @@ static int smb5_usb_main_get_prop(struct power_supply *psy,
 		break;
 	}
 	if (rc < 0)
-		pr_err("Couldn't get prop %d rc = %d\n", psp, rc);
+		pr_debug("Couldn't get prop %d rc = %d\n", psp, rc);
 
 	return rc;
 }
@@ -3891,17 +3895,16 @@ static int thermal_notifier_callback(struct notifier_block *noti, unsigned long 
 	struct fb_event *ev_data = data;
 	struct smb_charger *chg = container_of(noti, struct smb_charger, notifier);
 	int *blank;
-	printk("%s %d",__FUNCTION__,__LINE__);
 	if (ev_data && ev_data->data && chg) {
 		blank = ev_data->data;
 		if (event == MSM_DRM_EARLY_EVENT_BLANK && *blank == MSM_DRM_BLANK_UNBLANK) {
 			lct_backlight_off = false;
-			pr_info("thermal_notifier lct_backlight_off:%d",lct_backlight_off);
+			pr_debug("thermal_notifier lct_backlight_off:%d",lct_backlight_off);
 			schedule_work(&chg->fb_notify_work);
 		}
 		else if (event == MSM_DRM_EVENT_BLANK && *blank == MSM_DRM_BLANK_POWERDOWN) {
 			lct_backlight_off = true;
-			pr_info("thermal_notifier lct_backlight_off:%d",lct_backlight_off);
+			pr_debug("thermal_notifier lct_backlight_off:%d",lct_backlight_off);
 			schedule_work(&chg->fb_notify_work);
 		}
 	}

@@ -1886,13 +1886,13 @@ static void esd_recovery(int irq, void *data)
 		sde_encoder_display_failure_notification(c_conn->encoder, false);
 	}
 
-	pr_info("esd check irq report panel_status = %d panel_name = %s\n",
+	pr_debug("esd check irq report panel_status = %d panel_name = %s\n",
 			panel_on, dsi_display->panel->name);
 }
 
 static irqreturn_t esd_err_irq_handle(int irq, void *data)
 {
-	pr_info("esd check irq report lcd_esd_irq = %d\n", lcd_esd_irq);
+	pr_debug("esd check irq report lcd_esd_irq = %d\n", lcd_esd_irq);
 	if (lcd_esd_irq)
 	return IRQ_HANDLED;
 

@@ -97,11 +97,11 @@ extern unsigned int kgsl_pwrctrl_get_idle_timer(void);
 /* ── Fallback Cache for Features Handled Dynamically by Userspace ── */
 static u32 s_cached_zram_size_mb = 3072;
 static char s_cached_zram_algo[16] = "lz4";
-static u32 s_cached_ufs_read_ahead_kb = 256;
+static u32 s_cached_ufs_read_ahead_kb = 128;
 static u32 s_cached_gpu_idle_timer = 64;
 static u32 s_cached_gpu_min_mhz = 290;
 static char s_cached_gpu_gov[16] = "msm-adreno-tz";
-static u32 s_cached_cpu_boost_dur_ms = 40;
+static u32 s_cached_cpu_boost_dur_ms = 67;
 static u32 s_cached_schedutil_up_rate_us = 500;
 static int s_cached_compaction_proactiveness = 20;
 static u32 s_cached_kprofiles_mode = 2;

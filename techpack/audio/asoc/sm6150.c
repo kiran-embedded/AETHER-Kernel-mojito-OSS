@@ -786,7 +786,7 @@ static int aw87559_mode_get(struct snd_kcontrol *kcontrol,
 	unsigned char current_mode;
 	current_mode = aw87xxx_show_current_mode(0);
 	ucontrol->value.integer.value[0] = current_mode;
-	pr_info("%s: get mode:%d\n", __func__, current_mode);
+	pr_debug("%s: get mode:%d\n", __func__, current_mode);
 	return 0;
 }
 static int aw87559_mode_set(struct snd_kcontrol *kcontrol,
@@ -804,7 +804,7 @@ static int aw87559_mode_set(struct snd_kcontrol *kcontrol,
 		return -EPERM;
 	}
 #endif
-	pr_info("%s: set mode:%d success", __func__, set_mode);
+	pr_debug("%s: set mode:%d success", __func__, set_mode);
 	return 0;
 }
 static int aw87389_mode_get(struct snd_kcontrol *kcontrol,
@@ -813,7 +813,7 @@ static int aw87389_mode_get(struct snd_kcontrol *kcontrol,
 	unsigned char current_mode;
 	current_mode = aw87xxx_show_current_mode(1);
 	ucontrol->value.integer.value[0] = current_mode;
-	pr_info("%s: get mode:%d\n", __func__, current_mode);
+	pr_debug("%s: get mode:%d\n", __func__, current_mode);
 	return 0;
 }
 static int aw87389_mode_set(struct snd_kcontrol *kcontrol,
@@ -831,7 +831,7 @@ static int aw87389_mode_set(struct snd_kcontrol *kcontrol,
 		return -EPERM;
 	}
 #endif
-	pr_info("%s: set mode:%d success", __func__, set_mode);
+	pr_debug("%s: set mode:%d success", __func__, set_mode);
 	return 0;
 }
 #endif

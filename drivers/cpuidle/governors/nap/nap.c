@@ -40,7 +40,7 @@
 #define CPUIDLE_NAP_PROGNAME "Nap CPUIdle Governor"
 #define CPUIDLE_NAP_AUTHOR   "Masahito Suzuki"
 
-#define CPUIDLE_NAP_VERSION  "0.5.0"
+#define CPUIDLE_NAP_VERSION  "0.7.0-aether-int"
 
 /* Governor defaults */
 #define NAP_DEFAULT_LR_MILLTHS    1     /* 0.001 = 1 millths */
@@ -272,6 +272,9 @@ static int nap_enable(struct cpuidle_driver *drv,
 	d->learn_interval = NAP_DEFAULT_INTERVAL;
 	d->max_grad_norm_millths  = NAP_DEFAULT_CLAMP_MILLTHS;
 	d->conf_millths = NAP_DEFAULT_CONF_MILLTHS;
+	d->gov_mode = NAP_MODE_COST;
+	d->power_profile = NAP_PROFILE_BALANCED;
+	d->latency_weight_milli = NAP_WEIGHT_BALANCED_MILLI;
 
 	/*
 	 * Force a first-call refresh of the min-valid-state cache:
@@ -302,6 +305,7 @@ static ssize_t stats_show(struct kobject *kobj,
 {
 	int cpu, len = 0;
 	u64 total_sel = 0, total_res = 0, total_under = 0, total_learn = 0;
+	u64 total_cost = 0, total_surv = 0, total_surp = 0, total_tmr = 0;
 
 	for_each_online_cpu(cpu) {
 		struct nap_cpu_data *d = &per_cpu(nap_data, cpu);
@@ -310,9 +314,17 @@ static ssize_t stats_show(struct kobject *kobj,
 		total_res   += d->stats.total_residency_ns;
 		total_under += d->stats.overshoot_count;
 		total_learn += d->stats.learn_count;
+		total_cost  += d->stats.cost_selects;
+		total_surv  += d->stats.survival_selects;
+		total_surp  += d->stats.surprise_wakeups;
+		total_tmr   += d->stats.timer_wakeups;
 	}
 
 	len += sysfs_emit_at(buf, len, "total_selects: %llu\n", total_sel);
+	len += sysfs_emit_at(buf, len, "cost_selects: %llu\n", total_cost);
+	len += sysfs_emit_at(buf, len, "survival_selects: %llu\n", total_surv);
+	len += sysfs_emit_at(buf, len, "surprise_wakeups: %llu\n", total_surp);
+	len += sysfs_emit_at(buf, len, "timer_wakeups: %llu\n", total_tmr);
 	len += sysfs_emit_at(buf, len, "total_residency_ms: %llu\n",
 			     div_u64(total_res, NSEC_PER_MSEC));
 	len += sysfs_emit_at(buf, len, "overshoot_count: %llu\n", total_under);
@@ -467,6 +479,119 @@ static ssize_t confidence_store(struct kobject *kobj,
 	return count;
 }
 
+static ssize_t mode_show(struct kobject *kobj,
+			 struct kobj_attribute *attr, char *buf)
+{
+	int cpu = cpumask_first(cpu_online_mask);
+
+	if (cpu >= nr_cpu_ids)
+		return sysfs_emit(buf, "cost\n");
+	return sysfs_emit(buf, "%s\n",
+			  per_cpu(nap_data, cpu).gov_mode == NAP_MODE_COST
+			  ? "cost" : "survival");
+}
+
+static ssize_t mode_store(struct kobject *kobj,
+			  struct kobj_attribute *attr,
+			  const char *buf, size_t count)
+{
+	u8 new_mode;
+	int cpu;
+
+	if (sysfs_streq(buf, "cost"))
+		new_mode = NAP_MODE_COST;
+	else if (sysfs_streq(buf, "survival"))
+		new_mode = NAP_MODE_SURVIVAL;
+	else
+		return -EINVAL;
+
+	for_each_online_cpu(cpu)
+		per_cpu(nap_data, cpu).gov_mode = new_mode;
+
+	return count;
+}
+
+static ssize_t power_profile_show(struct kobject *kobj,
+				  struct kobj_attribute *attr, char *buf)
+{
+	int cpu = cpumask_first(cpu_online_mask);
+	const char *name = "balanced";
+
+	if (cpu < nr_cpu_ids) {
+		switch (per_cpu(nap_data, cpu).power_profile) {
+		case NAP_PROFILE_PERFORMANCE:
+			name = "performance";
+			break;
+		case NAP_PROFILE_POWERSAVE:
+			name = "powersave";
+			break;
+		case NAP_PROFILE_CUSTOM:
+			name = "custom";
+			break;
+		default:
+			name = "balanced";
+			break;
+		}
+	}
+	return sysfs_emit(buf, "%s\n", name);
+}
+
+static ssize_t power_profile_store(struct kobject *kobj,
+				   struct kobj_attribute *attr,
+				   const char *buf, size_t count)
+{
+	u8 prof;
+	unsigned int weight;
+	int cpu;
+
+	if (sysfs_streq(buf, "balanced")) {
+		prof = NAP_PROFILE_BALANCED;
+		weight = NAP_WEIGHT_BALANCED_MILLI;
+	} else if (sysfs_streq(buf, "performance")) {
+		prof = NAP_PROFILE_PERFORMANCE;
+		weight = NAP_WEIGHT_PERFORMANCE_MILLI;
+	} else if (sysfs_streq(buf, "powersave")) {
+		prof = NAP_PROFILE_POWERSAVE;
+		weight = NAP_WEIGHT_POWERSAVE_MILLI;
+	} else {
+		return -EINVAL;
+	}
+
+	for_each_online_cpu(cpu) {
+		per_cpu(nap_data, cpu).power_profile = prof;
+		per_cpu(nap_data, cpu).latency_weight_milli = weight;
+	}
+	return count;
+}
+
+static ssize_t latency_weight_milli_show(struct kobject *kobj,
+					 struct kobj_attribute *attr, char *buf)
+{
+	int cpu = cpumask_first(cpu_online_mask);
+
+	if (cpu >= nr_cpu_ids)
+		return sysfs_emit(buf, "0\n");
+	return sysfs_emit(buf, "%u\n",
+			  per_cpu(nap_data, cpu).latency_weight_milli);
+}
+
+static ssize_t latency_weight_milli_store(struct kobject *kobj,
+					  struct kobj_attribute *attr,
+					  const char *buf, size_t count)
+{
+	unsigned int val;
+	int cpu;
+
+	if (kstrtouint(buf, 10, &val) || val == 0 || val > 500000)
+		return -EINVAL;
+
+	for_each_online_cpu(cpu) {
+		per_cpu(nap_data, cpu).latency_weight_milli = val;
+		per_cpu(nap_data, cpu).power_profile = NAP_PROFILE_CUSTOM;
+	}
+	return count;
+}
+
 static ssize_t version_show(struct kobject *kobj,
 			    struct kobj_attribute *attr, char *buf)
 {
@@ -476,22 +601,28 @@ static ssize_t version_show(struct kobject *kobj,
 static ssize_t simd_show(struct kobject *kobj,
 			 struct kobj_attribute *attr, char *buf)
 {
-	return sysfs_emit(buf, "scalar-neon+int-q16\n");
+	return sysfs_emit(buf, "int-q16+cost-v0.7\n");
 }
 
-static struct kobj_attribute version_attr        = __ATTR_RO(version);
-static struct kobj_attribute simd_attr           = __ATTR_RO(simd);
-static struct kobj_attribute stats_attr          = __ATTR_RO(stats);
-static struct kobj_attribute learning_rate_attr  = __ATTR_RW(learning_rate);
-static struct kobj_attribute learn_interval_attr = __ATTR_RW(learn_interval);
-static struct kobj_attribute confidence_attr     = __ATTR_RW(confidence);
-static struct kobj_attribute reset_weights_attr  = __ATTR_WO(reset_weights);
-static struct kobj_attribute reset_stats_attr    = __ATTR_WO(reset_stats);
+static struct kobj_attribute version_attr              = __ATTR_RO(version);
+static struct kobj_attribute simd_attr                 = __ATTR_RO(simd);
+static struct kobj_attribute stats_attr                = __ATTR_RO(stats);
+static struct kobj_attribute mode_attr                 = __ATTR_RW(mode);
+static struct kobj_attribute power_profile_attr        = __ATTR_RW(power_profile);
+static struct kobj_attribute latency_weight_milli_attr = __ATTR_RW(latency_weight_milli);
+static struct kobj_attribute learning_rate_attr        = __ATTR_RW(learning_rate);
+static struct kobj_attribute learn_interval_attr       = __ATTR_RW(learn_interval);
+static struct kobj_attribute confidence_attr           = __ATTR_RW(confidence);
+static struct kobj_attribute reset_weights_attr        = __ATTR_WO(reset_weights);
+static struct kobj_attribute reset_stats_attr          = __ATTR_WO(reset_stats);
 
 static struct attribute *nap_attrs[] = {
 	&version_attr.attr,
 	&simd_attr.attr,
 	&stats_attr.attr,
+	&mode_attr.attr,
+	&power_profile_attr.attr,
+	&latency_weight_milli_attr.attr,
 	&learning_rate_attr.attr,
 	&learn_interval_attr.attr,
 	&confidence_attr.attr,

@@ -275,14 +275,14 @@ config DEVFREQ_BOOST
 config DEVFREQ_INPUT_BOOST_DURATION_MS
 	int "Devfreq input boost duration (ms)"
 	depends on DEVFREQ_BOOST
-	default 32
+	default 67
 	help
 	  Duration in milliseconds to boost devfreq memory bus on touch events.
 
 config DEVFREQ_WAKE_BOOST_DURATION_MS
 	int "Devfreq wake boost duration (ms)"
 	depends on DEVFREQ_BOOST
-	default 32
+	default 250
 	help
 	  Duration in milliseconds to boost devfreq memory bus when waking screen.
 

@@ -285,6 +285,12 @@ static int aw87xxx_vbat_monitor_update_vmax(struct aw87xxx *aw87xxx,
 		__func__, vmax_flag, monitor->pre_vmax, vmax_set);
 	if (vmax_flag) {
 		if (monitor->pre_vmax != vmax_set) {
+			if (!aw_check_dsp_ready()) {
+				aw_dev_dbg(aw87xxx->dev,
+					"%s: dsp not ready, deferring vmax update\n",
+					__func__);
+				return 0;
+			}
 			pr_info("%s:channel = %d\n", __func__,
 				aw87xxx->pa_channel);
 			ret =
@@ -330,6 +336,9 @@ void aw87xxx_monitor_work_func(struct work_struct *work)
 
 	aw_dev_info(aw87xxx->dev, "%s enter, dev_i2c%d@0x%02X\n", __func__,
 		aw87xxx->i2c_seq, aw87xxx->i2c_addr);
+
+	if (aw87xxx->current_mode == AW87XXX_OFF_MODE)
+		return;
 
 	ret = aw87xxx_get_battery_capacity(aw87xxx, &vbat_capacity);
 	if (ret < 0)

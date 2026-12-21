@@ -42,6 +42,7 @@
 #include <linux/rwsem.h>
 #include <linux/delay.h>
 #include <linux/kthread.h>
+#include <linux/kfifo.h>
 #include <linux/freezer.h>
 #include <linux/memcontrol.h>
 #include <linux/delayacct.h>
@@ -644,23 +645,50 @@ typedef enum {
 
 /*
  * kcompressd: async swap/ZRAM compression offload for pageout().
- * Bounded ring buffer so reclaimers never block on ZRAM compression;
- * falls back to synchronous writepage() when full or disabled.
+ * Uses a kfifo queue with order-preserving overflow drain so reclaimers
+ * never stall on ZRAM compression and older locked pages never starve.
  */
-#define KCOMPRESSD_FIFO_SIZE 1024
+#define KCOMPRESSD_FIFO_SIZE 2048
 #define KCOMPRESSD_BATCH_SIZE 16
 
 static bool kcompressd_enabled __read_mostly = true;
 static struct task_struct *kcompressd_task;
 static DEFINE_SPINLOCK(kcompressd_lock);
 static DECLARE_WAIT_QUEUE_HEAD(kcompressd_wait);
-static struct page *kcompressd_ring[KCOMPRESSD_FIFO_SIZE];
-static unsigned int kcompressd_head;
-static unsigned int kcompressd_tail;
-static unsigned int kcompressd_count;
+static DECLARE_KFIFO(kcompressd_fifo, struct page *, KCOMPRESSD_FIFO_SIZE);
+
+static void kcompressd_writepage(struct page *page)
+{
+	struct address_space *mapping = page_mapping(page);
+	struct writeback_control wbc = {
+		.sync_mode = WB_SYNC_NONE,
+		.nr_to_write = SWAP_CLUSTER_MAX,
+		.range_start = 0,
+		.range_end = LLONG_MAX,
+		.for_reclaim = 1,
+	};
+
+	if (mapping && mapping->a_ops && mapping->a_ops->writepage) {
+		int res = mapping->a_ops->writepage(page, &wbc);
+
+		if (res < 0)
+			handle_write_error(mapping, page, res);
+		if (res == AOP_WRITEPAGE_ACTIVATE) {
+			ClearPageReclaim(page);
+			unlock_page(page);
+		} else if (!PageWriteback(page)) {
+			ClearPageReclaim(page);
+		}
+	} else {
+		ClearPageReclaim(page);
+		unlock_page(page);
+	}
+	put_page(page);
+}
 
 static bool kcompressd_queue_page(struct page *page)
 {
+	struct page *oldest = NULL;
 	unsigned long flags;
 	bool queued = false;
 	bool was_empty = false;
@@ -673,17 +701,31 @@ static bool kcompressd_queue_page(struct page *page)
 		return false;
 
 	spin_lock_irqsave(&kcompressd_lock, flags);
-	if (kcompressd_count < KCOMPRESSD_FIFO_SIZE) {
-		was_empty = (kcompressd_count == 0);
+	if (kfifo_is_full(&kcompressd_fifo)) {
+		/*
+		 * Preserve FIFO order under saturation: drain the oldest
+		 * queued page synchronously instead of bypassing the queue
+		 * with the newest page.
+		 */
+		if (kfifo_get(&kcompressd_fifo, &oldest)) {
+			get_page(page);
+			queued = kfifo_put(&kcompressd_fifo, page);
+			if (unlikely(!queued))
+				put_page(page);
+		}
+	} else {
+		was_empty = kfifo_is_empty(&kcompressd_fifo);
 		get_page(page);
-		kcompressd_ring[kcompressd_tail] = page;
-		kcompressd_tail = (kcompressd_tail + 1) & (KCOMPRESSD_FIFO_SIZE - 1);
-		kcompressd_count++;
-		queued = true;
+		queued = kfifo_put(&kcompressd_fifo, page);
+		if (unlikely(!queued))
+			put_page(page);
 	}
 	spin_unlock_irqrestore(&kcompressd_lock, flags);
 
-	if (was_empty)
+	if (oldest)
+		kcompressd_writepage(oldest);
+
+	if (was_empty && queued)
 		wake_up_interruptible(&kcompressd_wait);
 
 	return queued;
@@ -697,12 +739,12 @@ static int kcompressd_fn(void *unused)
 	set_user_nice(current, 5);
 
 	while (!kthread_should_stop()) {
-		unsigned int nr = 0;
+		unsigned int nr;
 		unsigned int i;
 		unsigned long flags;
 
 		wait_event_interruptible(kcompressd_wait,
-					 READ_ONCE(kcompressd_count) > 0 ||
+					 !kfifo_is_empty(&kcompressd_fifo) ||
 					 kthread_should_stop() ||
 					 freezing(current));
 
@@ -710,11 +752,7 @@ static int kcompressd_fn(void *unused)
 			break;
 
 		spin_lock_irqsave(&kcompressd_lock, flags);
-		while (kcompressd_count > 0 && nr < KCOMPRESSD_BATCH_SIZE) {
-			batch[nr++] = kcompressd_ring[kcompressd_head];
-			kcompressd_head = (kcompressd_head + 1) & (KCOMPRESSD_FIFO_SIZE - 1);
-			kcompressd_count--;
-		}
+		nr = kfifo_out(&kcompressd_fifo, batch, KCOMPRESSD_BATCH_SIZE);
 		spin_unlock_irqrestore(&kcompressd_lock, flags);
 
 		if (!nr) {
@@ -722,34 +760,9 @@ static int kcompressd_fn(void *unused)
 			continue;
 		}
 
-		for (i = 0; i < nr; i++) {
-			struct page *page = batch[i];
-			struct address_space *mapping = page_mapping(page);
-			struct writeback_control wbc = {
-				.sync_mode = WB_SYNC_NONE,
-				.nr_to_write = SWAP_CLUSTER_MAX,
-				.range_start = 0,
-				.range_end = LLONG_MAX,
-				.for_reclaim = 1,
-			};
+		for (i = 0; i < nr; i++)
+			kcompressd_writepage(batch[i]);
 
-			if (mapping && mapping->a_ops && mapping->a_ops->writepage) {
-				int res = mapping->a_ops->writepage(page, &wbc);
-
-				if (res < 0)
-					handle_write_error(mapping, page, res);
-				if (res == AOP_WRITEPAGE_ACTIVATE) {
-					ClearPageReclaim(page);
-					unlock_page(page);
-				} else if (!PageWriteback(page)) {
-					ClearPageReclaim(page);
-				}
-			} else {
-				ClearPageReclaim(page);
-				unlock_page(page);
-			}
-			put_page(page);
-		}
 		cond_resched();
 	}
 
@@ -5306,6 +5319,7 @@ static int __init init_lru_gen(void)
 	if (sysfs_create_group(mm_kobj, &lru_gen_attr_group))
 		pr_err("lru_gen: failed to create sysfs group\n");
 
+	INIT_KFIFO(kcompressd_fifo);
 	kcompressd_task = kthread_run(kcompressd_fn, NULL, "kcompressd0");
 	if (IS_ERR(kcompressd_task)) {
 		pr_err("lru_gen: failed to start kcompressd0 (%ld)\n",

@@ -24,6 +24,245 @@
 #define NAP_PRIOR_K	16
 #define NAP_PRNG_SEED	42u
 
+#define NAP_SURPRISE_DECAY_WIN	128u
+#define NAP_SURPRISE_PRIOR_Q8	(4u << 8)
+#define NAP_BASE_PWR		1000u
+#define NAP_GOLD_BASE_PWR	1350u	/* Higher shallow-WFI leakage on Gold (cpu6..7) */
+#define NAP_MAX_HORIZON_US	1000000ULL /* 1s cap (matches upstream v0.7) to prevent u64 wrap */
+
+/* Logarithmic time bin upper edges (microseconds) for the cost model */
+static const u32 nap_cost_edge_us[NAP_COST_BINS] = {
+	16, 32, 64, 128, 256, 512, 1024, 2048,
+	4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288
+};
+
+static int nap_cost_bin(u64 us)
+{
+	int b;
+
+	for (b = 0; b < NAP_COST_BINS - 1; b++) {
+		if (us < nap_cost_edge_us[b])
+			return b;
+	}
+	return NAP_COST_BINS - 1;
+}
+
+static void nap_int_init_cost_tables(struct nap_cpu_data *d,
+				     struct cpuidle_driver *drv,
+				     struct cpuidle_device *dev)
+{
+	int i, n = drv->state_count;
+	bool use_drv_pwr = (n > 1 && drv->states[0].power_usage > 0);
+	bool is_gold = (dev && dev->cpu >= 6);
+	u32 base_pwr = is_gold ? NAP_GOLD_BASE_PWR : NAP_BASE_PWR;
+
+	/* Verify driver power_usage is strictly decreasing with depth */
+	if (use_drv_pwr) {
+		for (i = 1; i < n; i++) {
+			if (drv->states[i].power_usage <= 0 ||
+			    drv->states[i].power_usage >= drv->states[i - 1].power_usage) {
+				use_drv_pwr = false;
+				break;
+			}
+		}
+	}
+
+	for (i = 0; i < n; i++) {
+		u32 lat_us = drv->states[i].exit_latency;
+		u32 pwr;
+
+		if (use_drv_pwr) {
+			pwr = (u32)div_u64((u64)drv->states[i].power_usage * base_pwr,
+					   (u32)drv->states[0].power_usage);
+			if (pwr < 50u)
+				pwr = 50u;
+		} else {
+			/*
+			 * Synthesize monotonically decreasing relative power
+			 * when 4.14 ARM64 LPM drivers omit power_usage.
+			 * Gold cores (cpu6..7) carry higher shallow-WFI leakage
+			 * so they drop into deep rail-collapse slightly sooner
+			 * after bursts finish.
+			 */
+			if (i == 0)
+				pwr = base_pwr;
+			else if (i == 1)
+				pwr = max_t(u32, 100u,
+					    div_u64((u64)NAP_BASE_PWR * 45u, 100u));
+			else
+				pwr = max_t(u32, 100u,
+					    div_u64((u64)d->int_state_pwr[i - 1] * 45u, 100u));
+		}
+
+		d->int_state_pwr[i] = pwr;
+		d->int_state_exit_us[i] = lat_us;
+		/* Entry/exit energy overhead scaled by driver exit latency */
+		d->int_state_entry_e[i] = (u32)min_t(u64,
+			(u64)pwr * max_t(u32, lat_us, 1u), (u64)U32_MAX);
+		d->int_lat_penalty_q8[i] = 0;
+	}
+
+	memset(d->int_surprise_hist, 0, sizeof(d->int_surprise_hist));
+	d->int_surprise_total = 0;
+}
+
+static void nap_int_update_surprise(struct nap_cpu_data *d,
+				    u64 measured_ns,
+				    u64 sleep_length_ns,
+				    int last_idx,
+				    struct cpuidle_driver *drv)
+{
+	int b;
+	u64 measured_us = div_u64(measured_ns, NSEC_PER_USEC);
+	bool is_surprise = (sleep_length_ns > 0 &&
+			    measured_ns < (sleep_length_ns - (sleep_length_ns >> 3)));
+
+	if (is_surprise) {
+		u32 total = 0;
+
+		d->stats.surprise_wakeups++;
+		for (b = 0; b < NAP_COST_BINS; b++) {
+			d->int_surprise_hist[b] =
+				(d->int_surprise_hist[b] * (NAP_SURPRISE_DECAY_WIN - 1u)) /
+				NAP_SURPRISE_DECAY_WIN;
+			total += d->int_surprise_hist[b];
+		}
+		b = nap_cost_bin(measured_us);
+		d->int_surprise_hist[b] += (1u << 8);
+		d->int_surprise_total = total + (1u << 8);
+	} else {
+		/*
+		 * Known timer woke us: do NOT pollute surprise arrival bins
+		 * (key v0.7 insight — counting timers as arrivals is the
+		 * largest prediction error).
+		 */
+		d->stats.timer_wakeups++;
+	}
+
+	/* Track per-state effective latency penalty on premature wakeups */
+	if (last_idx > 0 && last_idx < drv->state_count) {
+		u64 tres_ns = nap_state_target_residency_ns(&drv->states[last_idx]);
+		u32 pen = d->int_lat_penalty_q8[last_idx];
+
+		if (measured_ns < tres_ns) {
+			u32 bump = min_t(u32, d->int_state_exit_us[last_idx] << 5, 256u << 8);
+
+			pen = (pen * 31u + bump) >> 5;
+		} else {
+			pen = (pen * 63u) >> 6;
+		}
+		d->int_lat_penalty_q8[last_idx] = pen;
+	}
+}
+
+/*
+ * v0.7-inspired cost-based state selection (pure integer, zero FPU).
+ * Minimizes expected energy + weighted wakeup delay over surprise bins
+ * plus the known timer horizon T:
+ *
+ *   J(k) = sum_b q_b * (E(k, b) + lambda * X_eff(k)) + q_T * (E(k, T) + lambda * X_eff(k))
+ */
+static int nap_int_select_cost(struct cpuidle_driver *drv,
+			       struct cpuidle_device *dev,
+			       struct nap_cpu_data *d,
+			       u64 sleep_length_ns,
+			       s64 latency_req)
+{
+	u64 sleep_us = div_u64(sleep_length_ns, NSEC_PER_USEC);
+	u32 q_bin[NAP_COST_BINS];
+	u32 q_timer = 0;
+	u32 w_milli = d->latency_weight_milli ? d->latency_weight_milli : NAP_WEIGHT_BALANCED_MILLI;
+	u64 best_cost = U64_MAX;
+	int best_idx = 0;
+	int b, k, max_bin;
+	u64 surv_sum = 0;
+	u32 total_mass;
+
+	if (sleep_us == 0)
+		return 0;
+
+	/* Cap timer horizon at 1s so u64 energy multiplications can never wrap */
+	if (sleep_us > NAP_MAX_HORIZON_US)
+		sleep_us = NAP_MAX_HORIZON_US;
+
+	max_bin = nap_cost_bin(sleep_us);
+
+	/*
+	 * Build surprise probability mass q_b up to the timer bin, with a small
+	 * Laplace prior so early boot behaves sensibly before samples arrive.
+	 * Use the NN survival score to gently bias probability mass toward
+	 * shorter or longer durations when history is strong.
+	 */
+	total_mass = d->int_surprise_total + (NAP_SURPRISE_PRIOR_Q8 * NAP_COST_BINS);
+	if (total_mass == 0)
+		total_mass = 1;
+
+	for (b = 0; b <= max_bin; b++) {
+		u32 mass = d->int_surprise_hist[b] + NAP_SURPRISE_PRIOR_Q8;
+
+		/* Scale to Q12 probability (sum <= 4096) */
+		q_bin[b] = (u32)div_u64((u64)mass << 12, total_mass);
+		surv_sum += q_bin[b];
+	}
+	if (surv_sum >= 4096u) {
+		/* Normalize surprise mass slightly below 1 so timer retains mass */
+		u64 norm = 3840u;
+
+		for (b = 0; b <= max_bin; b++)
+			q_bin[b] = (u32)div_u64((u64)q_bin[b] * norm, surv_sum);
+		q_timer = 4096u - (u32)norm;
+	} else {
+		q_timer = (u32)(4096u - surv_sum);
+	}
+
+	/* Evaluate expected cost J(k) for every feasible state */
+	for (k = 0; k < drv->state_count; k++) {
+		u64 tres_ns;
+		u64 lat_us_eff;
+		u64 wait_cost;
+		u64 pwr = d->int_state_pwr[k];
+		u64 entry_e = d->int_state_entry_e[k];
+		u64 expected_e = 0;
+		u64 total_cost;
+
+		if (k > 0) {
+			if (dev->states_usage[k].disable)
+				continue;
+			if (nap_state_exit_latency_ns(&drv->states[k]) > latency_req)
+				continue;
+			tres_ns = nap_state_target_residency_ns(&drv->states[k]);
+			if (sleep_length_ns < tres_ns)
+				continue;
+		}
+
+		lat_us_eff = (u64)d->int_state_exit_us[k] + (d->int_lat_penalty_q8[k] >> 8);
+		/* Wait cost in the driver's energy units: lambda_milli * P0 * X_us / 1000 */
+		wait_cost = div_u64((u64)w_milli * (u64)NAP_BASE_PWR * lat_us_eff, 1000u);
+
+		for (b = 0; b <= max_bin; b++) {
+			u64 rep_us;
+
+			if (b == 0)
+				rep_us = min_t(u64, sleep_us, nap_cost_edge_us[0] >> 1);
+			else
+				rep_us = min_t(u64, sleep_us,
+					       ((u64)nap_cost_edge_us[b - 1] + nap_cost_edge_us[b]) >> 1);
+
+			expected_e += (u64)q_bin[b] * (entry_e + pwr * rep_us);
+		}
+		expected_e += (u64)q_timer * (entry_e + pwr * sleep_us);
+		expected_e >>= 12;
+
+		total_cost = expected_e + wait_cost;
+		if (total_cost < best_cost) {
+			best_cost = total_cost;
+			best_idx = k;
+		}
+	}
+
+	return best_idx;
+}
+
 static inline s32 q16_mul(s32 a, s32 b)
 {
 	return (s32)(((s64)a * (s64)b) >> NAP_Q16_SHIFT);
@@ -317,6 +556,7 @@ int nap_int_select(struct cpuidle_driver *drv,
 	if (unlikely(!d->int_initialized || d->reset_pending)) {
 		nap_int_init_weights(d);
 		nap_int_init_log2_tres(d, drv);
+		nap_int_init_cost_tables(d, drv, dev);
 		memset(d->int_bin_count, 0, sizeof(d->int_bin_count));
 		memset(d->int_log_history, 0, sizeof(d->int_log_history));
 		d->have_sample = false;
@@ -328,6 +568,10 @@ int nap_int_select(struct cpuidle_driver *drv,
 
 	if (d->have_sample) {
 		int k, label_bin = 0;
+
+		nap_int_update_surprise(d, d->learn_actual_ns,
+					d->last_sleep_length_ns,
+					d->last_selected_idx, drv);
 
 		if (d->needs_learn) {
 			s32 base_lr = (s32)div_u64((u64)d->learning_rate_millths << NAP_Q16_SHIFT, 1000);
@@ -373,7 +617,15 @@ int nap_int_select(struct cpuidle_driver *drv,
 	nap_int_extract_features(drv, dev, d, sleep_length_ns, latency_req,
 				 update_history);
 	nap_int_forward(d);
+	d->last_sleep_length_ns = sleep_length_ns;
 
+	if (d->gov_mode == NAP_MODE_COST) {
+		d->stats.cost_selects++;
+		return nap_int_select_cost(drv, dev, d, sleep_length_ns,
+					   latency_req);
+	}
+
+	d->stats.survival_selects++;
 	{
 		s32 conf = (s32)div_u64((u64)d->conf_millths << NAP_Q16_SHIFT, 1000);
 		s32 s = d->int_nn_output;

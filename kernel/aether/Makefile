@@ -22,7 +22,7 @@ obj-y += aether_core.o \
          aether_powerhint.o \
          powerhint_blob.o
 
-$(obj)/powerhint_scrambled.bin $(obj)/powerhint_meta.h: $(srctree)/packaging/aether_kernel_control/powerhint.json $(srctree)/kernel/aether/gen_powerhint.py
+$(obj)/powerhint_scrambled.bin $(obj)/powerhint_meta.h: $(srctree)/kernel/aether/powerhint.json $(srctree)/kernel/aether/gen_powerhint.py
 	$(Q)python3 $(srctree)/kernel/aether/gen_powerhint.py $< $(obj)/powerhint_scrambled.bin $(obj)/powerhint_meta.h
 
 $(obj)/aether_powerhint.o: $(obj)/powerhint_meta.h

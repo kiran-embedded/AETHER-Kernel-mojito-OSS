@@ -37,6 +37,9 @@
 #include <linux/cpuhotplug.h>
 #include <linux/cpumask.h>
 #include <linux/sched.h>
+#ifdef CONFIG_ZRAM_AUTO_RECOMP
+#include <linux/suspend.h>
+#endif
 
 #include "zram_drv.h"
 
@@ -1292,6 +1295,26 @@ static int zram_recompress(struct zram *zram, u32 index, struct page *page,
 }
 
 #ifdef CONFIG_ZRAM_AUTO_RECOMP
+#define ZRAM_RECOMP_RESUME_GUARD_MS  10000
+#define ZRAM_RECOMP_RESUME_DEFER_MS  15000
+
+static unsigned long zram_last_resume_jiffies;
+static bool zram_resume_seen;
+
+static int zram_pm_notify(struct notifier_block *nb, unsigned long action,
+			  void *data)
+{
+	if (action == PM_POST_SUSPEND) {
+		WRITE_ONCE(zram_last_resume_jiffies, jiffies);
+		WRITE_ONCE(zram_resume_seen, true);
+	}
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block zram_pm_nb = {
+	.notifier_call = zram_pm_notify,
+};
+
 static void zram_recompress_work(struct work_struct *work)
 {
 	struct zram *zram = container_of(work, struct zram, recomp_work.work);
@@ -1303,6 +1326,21 @@ static void zram_recompress_work(struct work_struct *work)
 
 	if (zram->recomp_stop)
 		return;
+
+	/*
+	 * Defer background zstd recompression right after resuming from
+	 * suspend so it does not compete with wake/UI threads or DDR/slots.
+	 */
+	if (READ_ONCE(zram_resume_seen) &&
+	    time_before(jiffies,
+			READ_ONCE(zram_last_resume_jiffies) +
+			msecs_to_jiffies(ZRAM_RECOMP_RESUME_GUARD_MS))) {
+		if (!zram->recomp_stop && zram->recomp_wq)
+			mod_delayed_work(zram->recomp_wq, &zram->recomp_work,
+					 round_jiffies_relative(
+						msecs_to_jiffies(ZRAM_RECOMP_RESUME_DEFER_MS)));
+		return;
+	}
 
 	old_nice = task_nice(current);
 	set_user_nice(current, MAX_NICE);
@@ -2775,6 +2813,9 @@ static int __init zram_init(void)
 		num_devices--;
 	}
 
+#ifdef CONFIG_ZRAM_AUTO_RECOMP
+	register_pm_notifier(&zram_pm_nb);
+#endif
 	return 0;
 
 out_error:
@@ -2784,6 +2825,9 @@ out_error:
 
 static void __exit zram_exit(void)
 {
+#ifdef CONFIG_ZRAM_AUTO_RECOMP
+	unregister_pm_notifier(&zram_pm_nb);
+#endif
 	destroy_devices();
 }
 

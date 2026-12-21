@@ -69,10 +69,10 @@ static const struct kernel_param_ops aether_bool_ops = {
 	.get = param_get_bool,
 };
 
-static unsigned int input_boost_ms = 40;
+static unsigned int input_boost_ms = 67;
 module_param_cb(input_boost_ms, &aether_uint_ops, &input_boost_ms, 0644);
 
-static unsigned int powerkey_input_boost_ms = 400;
+static unsigned int powerkey_input_boost_ms = 200;
 module_param_cb(powerkey_input_boost_ms, &aether_uint_ops, &powerkey_input_boost_ms, 0644);
 
 static unsigned int sched_boost_on_input;
@@ -455,10 +455,11 @@ static int cpu_boost_init(void)
 	INIT_DELAYED_WORK(&input_boost_rem, do_input_boost_rem);
 
 	/* AETHER: Calibrated Ring-0 CPU touch boost for SM6150 (CASS + 8ms PELT + Reflex):
-	 * Little cores (0-5) to 1017.6 MHz and Big cores (6-7) to 1017.6 MHz for 100 ms
-	 * keeps UI/QS/YouTube smooth with minimal thermal buildup.
+	 * Little cores (0-5) to 1017.6 MHz and Big cores (6-7) to 1017.6 MHz for 67 ms
+	 * (~4 full frames at 60 Hz) keeps UI/QS/YouTube smooth while letting Reflex handle sustained bursts.
 	 */
-	input_boost_ms = 100;
+	input_boost_ms = 67;
+	powerkey_input_boost_ms = 200;
 	sched_boost_on_input = 0;
 	sched_boost_on_powerkey_input = false;
 
