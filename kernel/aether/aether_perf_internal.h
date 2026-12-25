@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  * AETHER Kernel Sandwiched Control Subsystem
  * Internal Header: Performance & Screen-Off Maintenance Interface
  */

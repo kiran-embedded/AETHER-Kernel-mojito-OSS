@@ -2,6 +2,7 @@
 # Any varying coverage in these files is non-deterministic
 # and is generally not a function of system call inputs.
 KCOV_INSTRUMENT := n
+ccflags-y += -O2
 
 obj-y += update.o sync.o
 obj-$(CONFIG_TREE_SRCU) += srcutree.o

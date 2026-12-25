@@ -417,23 +417,75 @@ static void setup_aether_uids(void)
 		write_str("/sys/kernel/aether/allowed_uids", uids);
 }
 
+static void tune_zram_queue(void)
+{
+	write_str("/sys/block/zram0/queue/read_ahead_kb", "0");
+	write_str("/sys/block/zram0/queue/rq_affinity", "2");
+	write_str("/sys/block/zram0/queue/nomerges", "2");
+	write_str("/sys/block/zram0/queue/iostats", "0");
+	write_str("/sys/block/zram0/queue/add_random", "0");
+}
+
+/* 0 = not active, 1 = active with vendor priority, 2 = active at our priority */
+static int zram0_swap_state(const char *buf)
+{
+	int i = 0;
+
+	while (buf[i]) {
+		int start = i, j = i, end;
+
+		while (buf[j] && buf[j] != '\n')
+			j++;
+		if (s_starts(&buf[start], "/dev/block/zram0 ") ||
+		    s_starts(&buf[start], "/dev/block/zram0\t") ||
+		    s_starts(&buf[start], "/dev/zram0 ")) {
+			end = j;
+			while (end > start && (buf[end - 1] == ' ' ||
+			       buf[end - 1] == '\t' || buf[end - 1] == '\r'))
+				end--;
+			if (end - start >= 5 &&
+			    buf[end - 5] == '3' && buf[end - 4] == '2' &&
+			    buf[end - 3] == '7' && buf[end - 2] == '6' &&
+			    buf[end - 1] == '7') {
+				int p = end - 6;
+				if (p < start || buf[p] == ' ' || buf[p] == '\t')
+					return 2;
+			}
+			return 1;
+		}
+		i = j;
+		if (buf[i] == '\n')
+			i++;
+	}
+	return 0;
+}
+
 static void setup_zram(void)
 {
 	char buf[2048];
 	unsigned long mem_kb = 4000000;
 	const char *disksize = "3758096384";
-	int i;
+	int i, state = 0;
 
+	if (!file_exists("/dev/block/zram0") &&
+	    !file_exists("/sys/block/zram0/disksize"))
+		return;
+	if (read_file("/proc/swaps", buf, sizeof(buf)) > 0)
+		state = zram0_swap_state(buf);
+
+	if (state) {
+		/*
+		 * zram0 is already active: either our early --post-fs pass set
+		 * it up with the final size/priority, or vendor init got there
+		 * first. Never swapoff/reset a live swap here - tearing it down
+		 * causes double initialization and a slow swapoff admission
+		 * stall mid-boot. Just tune the queue.
+		 */
+		tune_zram_queue();
+		return;
+	}
 	if (!file_exists("/dev/block/zram0"))
 		return;
-	if (read_file("/proc/swaps", buf, sizeof(buf)) > 0 && s_contains(buf, "zram0")) {
-		if (s_contains(buf, "32767"))
-			return;
-		if (file_exists("/system/bin/swapoff")) {
-			char *argv[] = { "/system/bin/swapoff", "/dev/block/zram0", 0 };
-			run_cmd(argv);
-		}
-	}
 
 	if (read_file("/proc/meminfo", buf, sizeof(buf)) > 0) {
 		for (i = 0; buf[i]; i++) {
@@ -458,11 +510,7 @@ static void setup_zram(void)
 		char *argv[] = { "/system/bin/swapon", "/dev/block/zram0", "-p", "32767", 0 };
 		run_cmd(argv);
 	}
-	write_str("/sys/block/zram0/queue/read_ahead_kb", "0");
-	write_str("/sys/block/zram0/queue/rq_affinity", "2");
-	write_str("/sys/block/zram0/queue/nomerges", "2");
-	write_str("/sys/block/zram0/queue/iostats", "0");
-	write_str("/sys/block/zram0/queue/add_random", "0");
+	tune_zram_queue();
 }
 
 static void reset_thermal_cooling(void)
@@ -546,7 +594,7 @@ static void setup_cgroups_and_hw(void)
 	write_str("/sys/power/pm_async", "1");
 	write_str("/proc/sys/net/ipv4/tcp_fastopen", "3");
 	write_str("/sys/devices/platform/soc/884000.i2c/i2c-1/1-0038/fts_glove_mode", "1");
-	write_str("/sys/block/sda/queue/read_ahead_kb", "256");
+	write_str("/sys/block/sda/queue/read_ahead_kb", "128");
 
 	/* Haptics & Fastcharge */
 	write_str("/sys/class/leds/vibrator/haptic_mode", "1");
@@ -592,13 +640,16 @@ static void setup_sf_post_fs_props(void)
 {
 	const char *rp = find_bin("/data/adb/ksu/bin/resetprop", "/data/adb/ap/bin/resetprop", "/system/bin/resetprop");
 
+	resetprop_set(rp, "debug.sf.late.sf.duration", "12000000");
 	resetprop_set(rp, "debug.sf.early.sf.duration", "12000000");
 	resetprop_set(rp, "debug.sf.earlyGl.sf.duration", "12000000");
 	resetprop_set(rp, "debug.sf.enable_gl_backpressure", "1");
 	resetprop_set(rp, "debug.sf.predict_hwc_composition_strategy", "1");
-	resetprop_set(rp, "debug.sf.enable_adpf_cpu_hint", "false");
-	resetprop_set(rp, "debug.hwui.use_hint_manager", "false");
-	resetprop_set(rp, "ro.hwui.render_ahead", "2");
+	resetprop_set(rp, "debug.sf.enable_adpf_cpu_hint", "true");
+	resetprop_set(rp, "debug.hwui.use_hint_manager", "true");
+	resetprop_set(rp, "ro.hwui.render_ahead", "1");
+	resetprop_set(rp, "dalvik.vm.heapmaxfree", "32m");
+	resetprop_set(rp, "dalvik.vm.heaptargetutilization", "0.75");
 }
 
 static void setup_props_and_perms(void)
@@ -649,7 +700,13 @@ static void setup_props_and_perms(void)
 	/* Freezer & ActivityManager */
 	if (file_exists("/system/bin/settings")) {
 		char *argv[] = { "/system/bin/settings", "put", "global", "cached_apps_freezer", "enabled", 0 };
+		char *a_win[] = { "/system/bin/settings", "put", "global", "window_animation_scale", "0.95", 0 };
+		char *a_trn[] = { "/system/bin/settings", "put", "global", "transition_animation_scale", "0.95", 0 };
+		char *a_dur[] = { "/system/bin/settings", "put", "global", "animator_duration_scale", "0.95", 0 };
 		run_cmd(argv);
+		run_cmd(a_win);
+		run_cmd(a_trn);
+		run_cmd(a_dur);
 	}
 	if (file_exists("/system/bin/device_config")) {
 		char *argv[] = { "/system/bin/device_config", "put", "activity_manager_native_boot", "use_freezer", "true", 0 };
@@ -735,7 +792,11 @@ static void restore_aether_apps_if_fresh(void)
 		int rc = -1;
 
 		if (file_exists(sys_apks[i])) {
-			/* Normal ext4 /system/app path */
+			/* Normal ext4 /system/app path: clean stale /data/app & disabledComponents first */
+			if (file_exists("/system/bin/pm")) {
+				char *uargv[] = { "/system/bin/pm", "uninstall", (char *)pkgs[i], 0 };
+				run_cmd(uargv);
+			}
 			if (file_exists("/system/bin/cmd")) {
 				char *argv[] = { "/system/bin/cmd", "package", "install-existing", (char *)pkgs[i], 0 };
 				rc = run_cmd(argv);
@@ -768,6 +829,11 @@ static void restore_aether_apps_if_fresh(void)
 			run_cmd(argv);
 		}
 	}
+	/* Always re-enable MainActivity explicitly in case a foreign kernel disabled the component */
+	if (file_exists("/system/bin/pm")) {
+		char *argv[] = { "/system/bin/pm", "enable", "com.aether.control/.MainActivity", 0 };
+		run_cmd(argv);
+	}
 	sc3(__NR_unlinkat, AT_FDCWD, (long)"/data/adb/aether/.fresh_kernel_flash", 0);
 	sc3(__NR_unlinkat, AT_FDCWD, (long)"/cache/aether/.fresh_kernel_flash", 0);
 }
@@ -779,6 +845,12 @@ void aether_main(long argc, char **argv)
 
 	if (argc >= 2 && argv[1] && s_cmp(argv[1], "--post-fs") == 0) {
 		setup_sf_post_fs_props();
+		sc1(__NR_exit_group, 0);
+	}
+
+	if (argc >= 2 && argv[1] && s_cmp(argv[1], "--zram") == 0) {
+		/* Claim zram0 early (post-fs-data work, asynchronous to init) */
+		setup_zram();
 		sc1(__NR_exit_group, 0);
 	}
 

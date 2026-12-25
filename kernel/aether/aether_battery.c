@@ -2,6 +2,7 @@
 /*
  * AETHER Kernel Sandwiched Control Subsystem
  * Author: Kiran_Embedded
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  *
  * Module: Stock Xiaomi/MIUI Charging + Hardware Bypass & Charge Cutoff Engine
  * Target: Xiaomi Redmi Note 10 (mojito / sunny) - Qualcomm SM6150 (Snapdragon 678)

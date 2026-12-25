@@ -258,7 +258,7 @@ static bool add_rule(struct policydb *db, const char *s, const char *t, const ch
 	if (s) {
 		src = symtab_search(&db->p_types, s);
 		if (src == NULL) {
-			pr_info("source type %s does not exist\n", s);
+			pr_debug("source type %s does not exist\n", s);
 			return false;
 		}
 	}
@@ -266,7 +266,7 @@ static bool add_rule(struct policydb *db, const char *s, const char *t, const ch
 	if (t) {
 		tgt = symtab_search(&db->p_types, t);
 		if (tgt == NULL) {
-			pr_info("target type %s does not exist\n", t);
+			pr_debug("target type %s does not exist\n", t);
 			return false;
 		}
 	}
@@ -471,7 +471,7 @@ static bool add_xperm_rule(struct policydb *db, const char *s, const char *t, co
 	if (s) {
 		src = symtab_search(&db->p_types, s);
 		if (src == NULL) {
-			pr_info("source type %s does not exist\n", s);
+			pr_debug("source type %s does not exist\n", s);
 			return false;
 		}
 	}
@@ -479,7 +479,7 @@ static bool add_xperm_rule(struct policydb *db, const char *s, const char *t, co
 	if (t) {
 		tgt = symtab_search(&db->p_types, t);
 		if (tgt == NULL) {
-			pr_info("target type %s does not exist\n", t);
+			pr_debug("target type %s does not exist\n", t);
 			return false;
 		}
 	}
@@ -517,12 +517,12 @@ static bool add_type_rule(struct policydb *db, const char *s, const char *t, con
 
 	src = symtab_search(&db->p_types, s);
 	if (src == NULL) {
-		pr_info("source type %s does not exist\n", s);
+		pr_debug("source type %s does not exist\n", s);
 		return false;
 	}
 	tgt = symtab_search(&db->p_types, t);
 	if (tgt == NULL) {
-		pr_info("target type %s does not exist\n", t);
+		pr_debug("target type %s does not exist\n", t);
 		return false;
 	}
 	cls = symtab_search(&db->p_classes, c);
@@ -600,12 +600,12 @@ static bool add_filename_trans(struct policydb *db, const char *s, const char *t
 
 	src = symtab_search(&db->p_types, s);
 	if (src == NULL) {
-		pr_warn("source type %s does not exist\n", s);
+		pr_debug("source type %s does not exist\n", s);
 		return false;
 	}
 	tgt = symtab_search(&db->p_types, t);
 	if (tgt == NULL) {
-		pr_warn("target type %s does not exist\n", t);
+		pr_debug("target type %s does not exist\n", t);
 		return false;
 	}
 	cls = symtab_search(&db->p_classes, c);

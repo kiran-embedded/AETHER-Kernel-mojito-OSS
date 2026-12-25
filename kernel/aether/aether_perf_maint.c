@@ -2,6 +2,7 @@
 /*
  * AETHER Kernel Sandwiched Control Subsystem
  * Author: Kiran_Embedded
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  *
  * Module: Screen-Off Maintenance & ZRAM Compaction Engine
  *

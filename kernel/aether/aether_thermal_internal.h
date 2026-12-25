@@ -1,4 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0 */
+/*
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
+ * Project AETHER — Xiaomi Redmi Note 10 (mojito / sunny)
+ */
 #ifndef _AETHER_THERMAL_INTERNAL_H
 #define _AETHER_THERMAL_INTERNAL_H
 

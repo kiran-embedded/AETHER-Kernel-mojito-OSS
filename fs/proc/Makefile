@@ -2,6 +2,7 @@
 #
 # Makefile for the Linux proc filesystem routines.
 #
+ccflags-y += -O2
 
 obj-y   += proc.o
 

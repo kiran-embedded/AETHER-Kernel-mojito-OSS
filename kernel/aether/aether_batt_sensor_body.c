@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  * AETHER Battery Sensor Module: Body / Skin / Chassis Thermistors
  *
  * Auto-discovers and polls chassis/skin thermal zones on mojito/SM6150:

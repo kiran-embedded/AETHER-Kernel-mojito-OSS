@@ -3,7 +3,7 @@
  * AETHER Kernel Modular Control Framework — Centralized Profiles Orchestration
  * Target: Xiaomi Redmi Note 10 (mojito / sunny) | Qualcomm SM6150 (Snapdragon 678)
  *
- * Copyright (C) 2026 Project AETHER.
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  *
  * Implements atomic profile application in-kernel. Reuses registered setting
  * dispatchers, reporting exact failure points honestly without shell overhead.
@@ -52,7 +52,8 @@ static const struct aether_profile_step default_profile_steps[] = {
 	{ AETHER_SET_SCHED_BORE,              AETHER_TYPE_BOOL,   .val_u32 = 1 },
 	{ AETHER_SET_SCHED_BORE_SCALE,        AETHER_TYPE_UINT32, .val_u32 = 1380 },
 	{ AETHER_SET_SCHEDUTIL_UP_RATE,       AETHER_TYPE_UINT32, .val_u32 = 1000 },
-	{ AETHER_SET_CPU_BOOST_DUR_MS,        AETHER_TYPE_UINT32, .val_u32 = 40 },
+	{ AETHER_SET_CPU_BOOST_DUR_MS,        AETHER_TYPE_UINT32, .val_u32 = 67 },
+	{ AETHER_SET_CPU_BOOST_DUR_MS_BIG,    AETHER_TYPE_UINT32, .val_u32 = 33 },
 	{ AETHER_SET_CPU_BOOST_FREQ_LP,       AETHER_TYPE_UINT32, .val_u32 = 1017600 },
 	{ AETHER_SET_CPU_BOOST_FREQ_HP,       AETHER_TYPE_UINT32, .val_u32 = 1017600 },
 	{ AETHER_SET_DEVFREQ_RAM_BOOST,       AETHER_TYPE_BOOL,   .val_u32 = 1 },
@@ -79,7 +80,8 @@ static const struct aether_profile_step stable_profile_steps[] = {
 	{ AETHER_SET_CPU_MAX_FREQ_BIG,        AETHER_TYPE_UINT32, .val_u32 = 2208000 },
 	{ AETHER_SET_GPU_GOVERNOR,            AETHER_TYPE_STRING, .val_str = "msm-adreno-tz" },
 	{ AETHER_SET_SCHED_BORE_SCALE,        AETHER_TYPE_UINT32, .val_u32 = 1380 },
-	{ AETHER_SET_CPU_BOOST_DUR_MS,        AETHER_TYPE_UINT32, .val_u32 = 80 },
+	{ AETHER_SET_CPU_BOOST_DUR_MS,        AETHER_TYPE_UINT32, .val_u32 = 67 },
+	{ AETHER_SET_CPU_BOOST_DUR_MS_BIG,    AETHER_TYPE_UINT32, .val_u32 = 33 },
 	{ AETHER_SET_CPU_BOOST_FREQ_LP,       AETHER_TYPE_UINT32, .val_u32 = 1017600 },
 	{ AETHER_SET_CPU_BOOST_FREQ_HP,       AETHER_TYPE_UINT32, .val_u32 = 1209600 },
 	{ AETHER_SET_DEVFREQ_RAM_BOOST,       AETHER_TYPE_BOOL,   .val_u32 = 1 },
@@ -95,7 +97,8 @@ static const struct aether_profile_step balanced_profile_steps[] = {
 	{ AETHER_SET_CPU_GOV_LITTLE,          AETHER_TYPE_STRING, .val_str = "reflex" },
 	{ AETHER_SET_CPU_GOV_BIG,             AETHER_TYPE_STRING, .val_str = "reflex" },
 	{ AETHER_SET_SCHED_BORE_SCALE,        AETHER_TYPE_UINT32, .val_u32 = 1380 },
-	{ AETHER_SET_CPU_BOOST_DUR_MS,        AETHER_TYPE_UINT32, .val_u32 = 80 },
+	{ AETHER_SET_CPU_BOOST_DUR_MS,        AETHER_TYPE_UINT32, .val_u32 = 67 },
+	{ AETHER_SET_CPU_BOOST_DUR_MS_BIG,    AETHER_TYPE_UINT32, .val_u32 = 33 },
 	{ AETHER_SET_CPU_BOOST_FREQ_LP,       AETHER_TYPE_UINT32, .val_u32 = 1017600 },
 	{ AETHER_SET_CPU_BOOST_FREQ_HP,       AETHER_TYPE_UINT32, .val_u32 = 1209600 },
 	{ AETHER_SET_DEVFREQ_RAM_BOOST,       AETHER_TYPE_BOOL,   .val_u32 = 1 },
@@ -119,6 +122,7 @@ static const struct aether_profile_step gaming_profile_steps[] = {
 	{ AETHER_SET_GPU_IDLE_TIMER,          AETHER_TYPE_UINT32, .val_u32 = 120 },
 	{ AETHER_SET_SCHEDUTIL_UP_RATE,       AETHER_TYPE_UINT32, .val_u32 = 250 },
 	{ AETHER_SET_CPU_BOOST_DUR_MS,        AETHER_TYPE_UINT32, .val_u32 = 100 },
+	{ AETHER_SET_CPU_BOOST_DUR_MS_BIG,    AETHER_TYPE_UINT32, .val_u32 = 50 },
 	{ AETHER_SET_CPU_BOOST_FREQ_LP,       AETHER_TYPE_UINT32, .val_u32 = 1363200 },
 	{ AETHER_SET_CPU_BOOST_FREQ_HP,       AETHER_TYPE_UINT32, .val_u32 = 1516800 },
 	{ AETHER_SET_DEVFREQ_RAM_BOOST,       AETHER_TYPE_BOOL,   .val_u32 = 1 },
@@ -136,7 +140,8 @@ static const struct aether_profile_step battery_profile_steps[] = {
 	{ AETHER_SET_GPU_MIN_MHZ,             AETHER_TYPE_UINT32, .val_u32 = 290 },
 	{ AETHER_SET_GPU_IDLE_TIMER,          AETHER_TYPE_UINT32, .val_u32 = 32 },
 	{ AETHER_SET_SCHEDUTIL_UP_RATE,       AETHER_TYPE_UINT32, .val_u32 = 1000 },
-	{ AETHER_SET_CPU_BOOST_DUR_MS,        AETHER_TYPE_UINT32, .val_u32 = 20 },
+	{ AETHER_SET_CPU_BOOST_DUR_MS,        AETHER_TYPE_UINT32, .val_u32 = 33 },
+	{ AETHER_SET_CPU_BOOST_DUR_MS_BIG,    AETHER_TYPE_UINT32, .val_u32 = 0 },
 	{ AETHER_SET_CPU_BOOST_FREQ_LP,       AETHER_TYPE_UINT32, .val_u32 = 576000 },
 	{ AETHER_SET_CPU_BOOST_FREQ_HP,       AETHER_TYPE_UINT32, .val_u32 = 0 },
 	{ AETHER_SET_DEVFREQ_RAM_BOOST,       AETHER_TYPE_BOOL,   .val_u32 = 0 },

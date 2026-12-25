@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
 menuconfig AETHER_ENGINE
 	bool "AETHER Closed-Loop Kernel Performance Engine"
 	default y

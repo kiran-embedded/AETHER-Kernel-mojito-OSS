@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  * AETHER Thermal Subsystem: Unified Chassis Budget & Race-to-Idle Coordinator
  *
  * Bridges CPU/GPU thermal pacing (aether_thermal.c) with battery/charger

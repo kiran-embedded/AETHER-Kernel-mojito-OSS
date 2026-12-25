@@ -108,9 +108,9 @@ module_param_named(bundled, ksu_bundled, bool, 0);
 int __init kernelsu_init(void)
 {
 #ifdef KSU_MANAGER_PACKAGE
-	pr_info("welcome to KernelSU version " __stringify(KERNEL_SU_VERSION) ", package name " KSU_MANAGER_PACKAGE "\n");
+	pr_debug("welcome to KernelSU version " __stringify(KERNEL_SU_VERSION) ", package name " KSU_MANAGER_PACKAGE "\n");
 #else
-	pr_info("welcome to KernelSU version " __stringify(KERNEL_SU_VERSION) "\n");
+	pr_debug("welcome to KernelSU version " __stringify(KERNEL_SU_VERSION) "\n");
 #endif
 #ifdef MODULE
 	ksu_late_loaded = (current->pid != 1);
@@ -159,7 +159,7 @@ int __init kernelsu_init(void)
 	ksu_app_profile_init();
 
 	if (ksu_late_loaded) {
-		pr_info("late load mode, skipping kprobe hooks\n");
+		pr_debug("late load mode, skipping kprobe hooks\n");
 
 		apply_kernelsu_rules();
 		cache_sid();
@@ -183,7 +183,7 @@ int __init kernelsu_init(void)
 		track_throne(false);
 
 		if (!getenforce()) {
-			pr_info("Permissive SELinux, enforcing\n");
+			pr_debug("Permissive SELinux, enforcing\n");
 			setenforce(true);
 		}
 

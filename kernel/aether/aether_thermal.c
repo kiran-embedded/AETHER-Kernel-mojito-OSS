@@ -2,6 +2,7 @@
 /*
  * AETHER Kernel Hardware Control Subsystem v2.1
  * Author: Kiran_Embedded (ProjectAether)
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  *
  * Module: Dual-Loop In-Kernel (EL1) Predictive Thermal Controller
  * Target: Qualcomm SM6150 (Snapdragon 678) — Kryo 460 + Adreno 612

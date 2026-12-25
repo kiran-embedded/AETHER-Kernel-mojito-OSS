@@ -37,7 +37,7 @@ static int avc_spoof_feature_set(u64 value)
 	bool enable = value != 0;
 
 	if (enable == ksu_avc_spoof_enabled) {
-		pr_info("avc_spoof: no need to change\n");
+		pr_debug("avc_spoof: no need to change\n");
 		return 0;
 	}
 
@@ -51,7 +51,7 @@ static int avc_spoof_feature_set(u64 value)
 		}
 	}
 
-	pr_info("avc_spoof: set to %d\n", enable);
+	pr_debug("avc_spoof: set to %d\n", enable);
 
 	return 0;
 }
@@ -71,14 +71,14 @@ static int get_sid()
 		pr_info("avc_spoof/get_sid: su_sid not found!\n");
 		return -1;
 	}
-	pr_info("avc_spoof/get_sid: su_sid: %u\n", su_sid);
+	pr_debug("avc_spoof/get_sid: su_sid: %u\n", su_sid);
 
 	err = ksu_security_secctx_to_secid("u:r:priv_app:s0:c512,c768", strlen("u:r:priv_app:s0:c512,c768"), &priv_app_sid);
 	if (err) {
 		pr_info("avc_spoof/get_sid: priv_app_sid not found!\n");
 		return -1;
 	}
-	pr_info("avc_spoof/get_sid: priv_app_sid: %u\n", priv_app_sid);
+	pr_debug("avc_spoof/get_sid: priv_app_sid: %u\n", priv_app_sid);
 	return 0;
 }
 
@@ -90,7 +90,7 @@ int ksu_handle_slow_avc_audit(u32 *tsid)
 	// if tsid is su, we just replace it
 	// unsure if its enough, but this is how it is aye?
 	if (*tsid == su_sid) {
-		pr_info("avc_spoof/slow_avc_audit: replacing su_sid: %u with priv_app_sid: %u\n", su_sid, priv_app_sid);
+		pr_debug("avc_spoof/slow_avc_audit: replacing su_sid: %u with priv_app_sid: %u\n", su_sid, priv_app_sid);
 		*tsid = priv_app_sid;
 	}
 
@@ -186,7 +186,7 @@ void ksu_avc_spoof_enable(void)
 	// once we get the sids, we can now enable the hook handler
 	atomic_set(&disable_spoof, 0);
 	
-	pr_info("avc_spoof/init: slow_avc_audit spoofing enabled!\n");
+	pr_debug("avc_spoof/init: slow_avc_audit spoofing enabled!\n");
 }
 
 void ksu_avc_spoof_late_init(void)

@@ -2,6 +2,7 @@
 #
 # Makefile for the Linux unix domain socket layer.
 #
+ccflags-y += -O2
 
 obj-$(CONFIG_UNIX)	+= unix.o
 

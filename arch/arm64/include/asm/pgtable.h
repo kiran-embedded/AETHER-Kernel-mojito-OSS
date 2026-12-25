@@ -645,17 +645,11 @@ static inline int pmdp_set_access_flags(struct vm_area_struct *vma,
 #define __HAVE_ARCH_PTEP_TEST_AND_CLEAR_YOUNG
 static inline int __ptep_test_and_clear_young(pte_t *ptep)
 {
-	pte_t old_pte, pte;
+	pteval_t old_val;
 
-	pte = READ_ONCE(*ptep);
-	do {
-		old_pte = pte;
-		pte = pte_mkold(pte);
-		pte_val(pte) = cmpxchg_relaxed(&pte_val(*ptep),
-					       pte_val(old_pte), pte_val(pte));
-	} while (pte_val(pte) != pte_val(old_pte));
-
-	return pte_young(pte);
+	old_val = atomic64_fetch_andnot_relaxed(PTE_AF,
+						 (atomic64_t *)&pte_val(*ptep));
+	return !!(old_val & PTE_AF);
 }
 
 static inline int ptep_test_and_clear_young(struct vm_area_struct *vma,

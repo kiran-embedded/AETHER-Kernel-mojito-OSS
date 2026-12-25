@@ -5,7 +5,16 @@
 #include <linux/cpuidle.h>
 #include <linux/cpu.h>
 #include <linux/ktime.h>
+#include <linux/math64.h>
 #include <linux/pm_qos.h>
+
+#define NAP_Q16_SHIFT	16
+#define NAP_Q16_ONE	(1 << NAP_Q16_SHIFT)
+
+static inline s32 nap_millths_to_q16(unsigned int m)
+{
+	return (s32)div_u64(((u64)m << NAP_Q16_SHIFT) + 500u, 1000u);
+}
 
 /* ================================================================
  * Neural network dimensions
@@ -231,6 +240,10 @@ struct nap_cpu_data {
 	s32 int_b_out;
 	s32 int_thr_ord[NAP_NUM_CUTS];
 	bool int_initialized;
+	bool int_nn_valid;			/* true after survival NN forward pass */
+	s32  cached_lr_q16;			/* precomputed Q16.16 learning rate */
+	s32  cached_clamp_q16;			/* precomputed Q16.16 grad clamp */
+	s32  cached_conf_q16;			/* precomputed Q16.16 survival conf */
 
 	/* v0.7-inspired cost model & surprise-wakeup hazard state (integer only) */
 	u8  gov_mode;				/* enum nap_gov_mode */
@@ -242,6 +255,7 @@ struct nap_cpu_data {
 	u32 int_lat_penalty_q8[CPUIDLE_STATE_MAX]; /* learned overshoot penalty (Q8 us) */
 	u32 int_surprise_hist[NAP_COST_BINS];	/* decayed surprise-wakeup histogram (Q8) */
 	u32 int_surprise_total;			/* sum of int_surprise_hist */
+	u32 int_surprise_inv_total;		/* floor(2^32 / (total + prior_sum)) */
 	u64 last_sleep_length_ns;		/* timer horizon at last select */
 
 	/* sysfs statistics */

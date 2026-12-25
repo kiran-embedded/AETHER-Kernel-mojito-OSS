@@ -126,6 +126,11 @@ static void wlan_pmo_pkt_filter_init_cfg(struct wlan_objmgr_psoc *psoc,
 	psoc_cfg->packet_filters_bitmap = cfg_get(psoc, CFG_PMO_PKT_FILTER);
 	psoc_cfg->packet_filter_enabled =
 		!cfg_get(psoc, CFG_PMO_DISABLE_PKT_FILTER);
+
+	if (!psoc_cfg->packet_filters_bitmap) {
+		psoc_cfg->packet_filters_bitmap = 0x7;
+		psoc_cfg->packet_filter_enabled = true;
+	}
 }
 #else
 static void wlan_pmo_pkt_filter_init_cfg(struct wlan_objmgr_psoc *psoc,

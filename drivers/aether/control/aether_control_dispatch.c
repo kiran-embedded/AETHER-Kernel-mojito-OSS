@@ -3,7 +3,7 @@
  * AETHER Kernel Modular Control Framework — Request Dispatcher
  * Target: Xiaomi Redmi Note 10 (mojito / sunny) | Qualcomm SM6150 (Snapdragon 678)
  *
- * Copyright (C) 2026 Project AETHER.
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  *
  * Dispatches validated requests from userspace / registry to actual kernel
  * subsystem handlers (memory, battery, display, audio, scheduler, CPU/GPU).
@@ -379,6 +379,7 @@ int aether_set_schedutil_up_rate(const struct aether_setting_req *req)
 extern bool devfreq_boost_enabled;
 #endif
 
+static u32 s_cached_cpu_boost_dur_ms_big = 33;
 static u32 s_cached_cpu_boost_freq_lp = 1017600;
 static u32 s_cached_cpu_boost_freq_hp = 0;
 
@@ -397,6 +398,25 @@ int aether_set_cpu_boost_dur(const struct aether_setting_req *req)
 	s_cached_cpu_boost_dur_ms = req->val_u32;
 #ifdef CONFIG_CPU_BOOST
 	cpu_boost_set_input_boost_ms(req->val_u32);
+#endif
+	return 0;
+}
+
+int aether_get_cpu_boost_dur_big(struct aether_setting_req *req)
+{
+#ifdef CONFIG_CPU_BOOST
+	req->val_u32 = cpu_boost_get_input_boost_ms_big();
+#else
+	req->val_u32 = s_cached_cpu_boost_dur_ms_big;
+#endif
+	return 0;
+}
+
+int aether_set_cpu_boost_dur_big(const struct aether_setting_req *req)
+{
+	s_cached_cpu_boost_dur_ms_big = req->val_u32;
+#ifdef CONFIG_CPU_BOOST
+	cpu_boost_set_input_boost_ms_big(req->val_u32);
 #endif
 	return 0;
 }

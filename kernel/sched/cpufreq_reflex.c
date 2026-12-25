@@ -82,7 +82,6 @@
 struct rfx_tunables {
 	struct gov_attr_set	attr_set;
 	unsigned int		rate_limit_us;
-	unsigned int		down_rate_limit_us;
 	unsigned int		latency_weight;	/* lambda, per mille of lambda_max */
 };
 
@@ -95,7 +94,6 @@ struct rfx_policy {
 	raw_spinlock_t		update_lock;
 	u64			last_freq_update_time;
 	s64			freq_update_delay_ns;
-	s64			down_delay_ns;
 	s64			sample_delay_ns;	/* tau_min */
 	unsigned int		alpha_us;		/* tau_min, in us */
 	unsigned int		next_freq;
@@ -147,16 +145,14 @@ static void rfx_update_rate_limit_us(struct rfx_policy *rfx_pol)
 {
 	rfx_pol->freq_update_delay_ns =
 		(s64)rfx_pol->tunables->rate_limit_us * NSEC_PER_USEC;
-	WRITE_ONCE(rfx_pol->down_delay_ns,
-		   (s64)rfx_pol->tunables->down_rate_limit_us * NSEC_PER_USEC);
 
 	/*
-	 * Clamp to 1 ms instead of TICK_NSEC (3.33 ms at HZ=300) so sub-tick
-	 * rate_limit_us settings (500-1500 us) take effect on rising edges
-	 * while avoiding sub-millisecond sampling noise.
+	 * The frequency scale only moves once a tick, and an interval of a
+	 * few microseconds can be all busy by chance; shorter intervals than
+	 * this tell nothing about falling behind.
 	 */
 	rfx_pol->sample_delay_ns = max_t(s64, rfx_pol->freq_update_delay_ns,
-					 1000 * NSEC_PER_USEC);
+					 TICK_NSEC);
 	rfx_pol->alpha_us = div_u64(rfx_pol->sample_delay_ns, NSEC_PER_USEC);
 }
 
@@ -184,19 +180,10 @@ static bool rfx_should_update_freq(struct rfx_policy *rfx_pol, u64 time)
 static bool rfx_update_next_freq(struct rfx_policy *rfx_pol, u64 time,
 				 unsigned int next_freq)
 {
-	bool force = rfx_pol->need_freq_update;
-
 	rfx_pol->need_freq_update = false;
 
 	if (rfx_pol->next_freq == next_freq)
 		return false;
-
-	if (!force && next_freq < rfx_pol->next_freq) {
-		s64 delta_ns = time - rfx_pol->last_freq_update_time;
-
-		if (delta_ns < READ_ONCE(rfx_pol->down_delay_ns))
-			return false;
-	}
 
 	rfx_pol->next_freq = next_freq;
 	rfx_pol->last_freq_update_time = time;
@@ -389,8 +376,7 @@ static unsigned long rfx_util(struct rfx_cpu *rfx_c, unsigned long boost)
 	util = max(rfx_c->util, boost);
 
 	if (rfx_active(rfx_c))
-		/* H already tracks measured busy demand; avoid +25% ratcheting to fmax on short bursts */
-		util = max(util, min(rfx_c->H, rfx_c->bw_max));
+		util = max(util, min(map_util_perf(rfx_c->H), rfx_c->bw_max));
 
 	return util;
 }
@@ -641,39 +627,6 @@ rfx_rate_limit_us_store(struct gov_attr_set *attr_set, const char *buf,
 static struct governor_attr rfx_rate_limit_us =
 	__ATTR(rate_limit_us, 0644, rfx_rate_limit_us_show, rfx_rate_limit_us_store);
 
-static ssize_t rfx_down_rate_limit_us_show(struct gov_attr_set *attr_set, char *buf)
-{
-	struct rfx_tunables *tunables = to_rfx_tunables(attr_set);
-
-	return sprintf(buf, "%u\n", tunables->down_rate_limit_us);
-}
-
-static ssize_t
-rfx_down_rate_limit_us_store(struct gov_attr_set *attr_set, const char *buf,
-			     size_t count)
-{
-	struct rfx_tunables *tunables = to_rfx_tunables(attr_set);
-	struct rfx_policy *rfx_pol;
-	unsigned int down_rate_limit_us;
-
-	if (!aether_sysfs_write_allowed())
-		return -EACCES;
-
-	if (kstrtouint(buf, 10, &down_rate_limit_us))
-		return -EINVAL;
-
-	tunables->down_rate_limit_us = down_rate_limit_us;
-
-	list_for_each_entry(rfx_pol, &attr_set->policy_list, tunables_hook)
-		rfx_update_rate_limit_us(rfx_pol);
-
-	return count;
-}
-
-static struct governor_attr rfx_down_rate_limit_us =
-	__ATTR(down_rate_limit_us, 0644, rfx_down_rate_limit_us_show,
-	       rfx_down_rate_limit_us_store);
-
 static ssize_t latency_weight_show(struct gov_attr_set *attr_set, char *buf)
 {
 	return sprintf(buf, "%u\n", to_rfx_tunables(attr_set)->latency_weight);
@@ -711,7 +664,6 @@ static struct governor_attr version = __ATTR_RO(version);
 static struct attribute *rfx_attrs[] = {
 	&version.attr,
 	&rfx_rate_limit_us.attr,
-	&rfx_down_rate_limit_us.attr,
 	&latency_weight.attr,
 	NULL
 };
@@ -880,18 +832,15 @@ static int rfx_init(struct cpufreq_policy *policy)
 		goto stop_kthread;
 	}
 
-	/* Default tunable values: fast 0.5 ms rising edge on both clusters with
-	 * asymmetric down hold (20 ms Silver / 5 ms Gold) so clocks stay steady
-	 * across 60 Hz frames while keeping 300 MHz idle floors (weight 3/2).
+	/* Default tunable values: official hardware transition delay for
+	 * rate_limit_us on both clusters while keeping SM6150 300 MHz idle
+	 * floors (latency_weight 3 Silver / 2 Gold).
 	 */
-	tunables->rate_limit_us = 500;
-	if (policy->cpu < 6) {
-		tunables->down_rate_limit_us = 20000;
+	tunables->rate_limit_us = cpufreq_policy_transition_delay_us(policy);
+	if (policy->cpu < 6)
 		tunables->latency_weight = RFX_LATENCY_WEIGHT_L_DEF;
-	} else {
-		tunables->down_rate_limit_us = 5000;
+	else
 		tunables->latency_weight = RFX_LATENCY_WEIGHT_DEF;
-	}
 
 	policy->governor_data = rfx_pol;
 	rfx_pol->tunables = tunables;

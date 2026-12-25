@@ -3,7 +3,7 @@
  * AETHER Engine - Closed-Loop Bottleneck-Aware Kernel Driver
  * Target: Xiaomi Redmi Note 10 (mojito / sunny) | Qualcomm SM6150 (Snapdragon 678)
  *
- * Copyright (C) 2026 Project AETHER.
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  */
 
 #define pr_fmt(fmt) "aether: " fmt

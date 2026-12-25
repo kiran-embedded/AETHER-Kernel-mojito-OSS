@@ -156,11 +156,11 @@ static bool check_block(struct file *fp, loff_t *pos, loff_t block_end,
 	for (i = 0; i < num_sigs; i++) {
 		if (sigs[i].size == certificate_size &&
 		    strcmp(sigs[i].sha256, hash_str) == 0) {
-			pr_info("matched manager sha256: %s\n", hash_str);
+			pr_debug("matched manager sha256: %s\n", hash_str);
 			return true;
 		}
 	}
-	pr_info("sha256 mismatch: %s\n", hash_str);
+	pr_debug("sha256 mismatch: %s\n", hash_str);
 	return false;
 }
 

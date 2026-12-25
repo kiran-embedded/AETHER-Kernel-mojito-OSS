@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  * AETHER GPU Thermal Engine (Adreno 612 / KGSL)
  *
  * Handles GPU TSENS telemetry, predictive PD control, asymmetric deadband

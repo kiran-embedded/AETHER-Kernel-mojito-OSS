@@ -38,8 +38,6 @@
 #include <linux/pinctrl/consumer.h>
 #include <linux/proc_fs.h>
 #include <linux/notifier.h>
-#include <linux/pm.h>
-#include <linux/pm_wakeup.h>
 #include <linux/fb.h>
 #include <drm/drm_bridge.h>
 #include <linux/msm_drm_notify.h>
@@ -107,7 +105,6 @@ struct fpc1020_data {
 	struct notifier_block fb_notifier;
 	bool fb_black;
 	bool wait_finger_down;
-	bool deep_sleep_wake;
 	struct work_struct work;
 };
 
@@ -567,8 +564,10 @@ static ssize_t compatible_all_set(struct device *dev,
 		if (rc)
 			goto exit;
 		irqf = IRQF_TRIGGER_RISING | IRQF_ONESHOT;
-		if (of_property_read_bool(dev->of_node, "fpc,enable-wakeup"))
+		if (of_property_read_bool(dev->of_node, "fpc,enable-wakeup")) {
+			irqf |= IRQF_NO_SUSPEND;
 			device_init_wakeup(dev, 1);
+		}
 		rc = devm_request_threaded_irq(dev, gpio_to_irq(fpc1020->irq_gpio),
 			NULL, fpc1020_irq_handler, irqf,
 			dev_name(dev), fpc1020);
@@ -580,8 +579,7 @@ static ssize_t compatible_all_set(struct device *dev,
 		dev_dbg(dev, "requested irq %d\n", gpio_to_irq(fpc1020->irq_gpio));
 
 		/* Request that the interrupt should be wakeable */
-		if (device_may_wakeup(dev))
-			enable_irq_wake(gpio_to_irq(fpc1020->irq_gpio));
+		enable_irq_wake(gpio_to_irq(fpc1020->irq_gpio));
 		fpc1020->compatible_enabled = 1;
 		if (of_property_read_bool(dev->of_node, "fpc,enable-on-boot")) {
 			dev_info(dev, "Enabling hardware\n");
@@ -632,32 +630,21 @@ static const struct attribute_group attribute_group = {
 
 static void notification_work(struct work_struct *work)
 {
-	struct fpc1020_data *fpc1020 = container_of(work, struct fpc1020_data,
-			work);
-	int timeout_ms = fpc1020->deep_sleep_wake ?
-			 1000 : FP_UNLOCK_REJECTION_TIMEOUT;
-	int rc;
-
 	pr_debug("fpc %s:unblank\n", __func__);
-	rc = dsi_bridge_interface_enable(timeout_ms);
-	if (rc == -ETIMEDOUT && fpc1020->fb_black)
-		fpc1020->wait_finger_down = true;
-	else
-		fpc1020->deep_sleep_wake = false;
-}
+	dsi_bridge_interface_enable(FP_UNLOCK_REJECTION_TIMEOUT);
+ }
 
 static irqreturn_t fpc1020_irq_handler(int irq, void *handle)
 {
 	struct fpc1020_data *fpc1020 = handle;
-	unsigned int hold_ms = fpc1020->deep_sleep_wake ?
-			       1500 : FPC_TTW_HOLD_TIME;
 
 	dev_dbg(fpc1020->dev, "%s\n", __func__);
 
 	mutex_lock(&fpc1020->lock);
-	if (atomic_read(&fpc1020->wakeup_enabled) || fpc1020->fb_black) {
+	if (atomic_read(&fpc1020->wakeup_enabled)) {
 		fpc1020->nbr_irqs_received++;
-		__pm_wakeup_event(fpc1020->ttw_wl, hold_ms);
+		__pm_wakeup_event(fpc1020->ttw_wl,
+					msecs_to_jiffies(FPC_TTW_HOLD_TIME));
 	}
 	mutex_unlock(&fpc1020->lock);
 
@@ -666,7 +653,7 @@ static irqreturn_t fpc1020_irq_handler(int irq, void *handle)
 		pr_info("fpc schedule_work enter\n");
 		fpc1020->wait_finger_down = false;
 		schedule_work(&fpc1020->work);
-	}
+	}  
 	return IRQ_HANDLED;
 }
 
@@ -714,7 +701,6 @@ static int fpc_fb_notif_callback(struct notifier_block *nb,
 		blank = evdata->data;
 		if (*blank == MSM_DRM_BLANK_UNBLANK) {
 			fpc1020->fb_black = false;
-			fpc1020->deep_sleep_wake = false;
 		}
 	}
 	else if (evdata && evdata->data && val == MSM_DRM_EARLY_EVENT_BLANK) {
@@ -771,8 +757,6 @@ static int fpc1020_probe(struct platform_device *pdev)
 	}
 
 	fpc1020->dev = dev;
-	fpc1020->irq_gpio = -EINVAL;
-	fpc1020->rst_gpio = -EINVAL;
 	platform_set_drvdata(pdev, fpc1020);
 
 	if (!np) {
@@ -826,8 +810,10 @@ static int fpc1020_probe(struct platform_device *pdev)
 	atomic_set(&fpc1020->wakeup_enabled, 0);
 
 	irqf = IRQF_TRIGGER_RISING | IRQF_ONESHOT;
-	if (of_property_read_bool(dev->of_node, "fpc,enable-wakeup"))
+	if (of_property_read_bool(dev->of_node, "fpc,enable-wakeup")) {
+		irqf |= IRQF_NO_SUSPEND;
 		device_init_wakeup(dev, 1);
+	}
 
 	mutex_init(&fpc1020->lock);
 	rc = devm_request_threaded_irq(dev, gpio_to_irq(fpc1020->irq_gpio),
@@ -914,23 +900,6 @@ static int fpc1020_remove(struct platform_device *pdev)
 	return 0;
 }
 
-static int fpc1020_suspend(struct device *dev)
-{
-	struct fpc1020_data *fpc1020 = dev_get_drvdata(dev);
-
-	if (fpc1020)
-		fpc1020->deep_sleep_wake = true;
-
-	return 0;
-}
-
-static int fpc1020_resume(struct device *dev)
-{
-	return 0;
-}
-
-static SIMPLE_DEV_PM_OPS(fpc1020_pm_ops, fpc1020_suspend, fpc1020_resume);
-
 static struct of_device_id fpc1020_of_match[] = {
 	{ .compatible = "fpc,fpc1020", },
 	{}
@@ -942,7 +911,6 @@ static struct platform_driver fpc1020_driver = {
 		.name	= "fpc1020",
 		.owner	= THIS_MODULE,
 		.of_match_table = fpc1020_of_match,
-		.pm	= &fpc1020_pm_ops,
 	},
 	.probe	= fpc1020_probe,
 	.remove	= fpc1020_remove,

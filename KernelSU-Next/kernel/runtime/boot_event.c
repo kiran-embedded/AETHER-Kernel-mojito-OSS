@@ -30,7 +30,7 @@ void ksu_set_ksud_present(bool present)
 	if (READ_ONCE(ksu_ksud_present) == present)
 		return;
 	WRITE_ONCE(ksu_ksud_present, present);
-	pr_info("ksud %s, su goes to %s\n", present ? "installed" : "removed",
+	pr_debug("ksud %s, su goes to %s\n", present ? "installed" : "removed",
 		present ? "ksud" : "sh");
 }
 
@@ -70,26 +70,35 @@ static void aether_pfs_work_fn(struct work_struct *work)
 
 static DECLARE_WORK(aether_pfs_work, aether_pfs_work_fn);
 
+static void aether_zram_work_fn(struct work_struct *work)
+{
+	aether_run_helper("--zram");
+}
+
+static DECLARE_WORK(aether_zram_work, aether_zram_work_fn);
+
 void on_post_fs_data(void)
 {
 	static bool done = false;
 	if (done) {
-		pr_info("on_post_fs_data already done\n");
+		pr_debug("on_post_fs_data already done\n");
 		return;
 	}
 	done = true;
-	pr_info("on_post_fs_data!\n");
+	pr_debug("on_post_fs_data!\n");
 
 	ksu_load_allow_list();
 	ksu_observer_init();
 	/* After the observer is up, so a ksud install can't slip in between. */
 	ksu_check_ksud();
-	pr_info("ksud %s\n", ksu_ksud_present ? "present" : "not installed");
+	pr_debug("ksud %s\n", ksu_ksud_present ? "present" : "not installed");
 	// sanity check, this may influence the performance
 	ksu_stop_input_hook_runtime();
 	ksu_selinux_hide_handle_post_fs_data();
 	schedule_work(&aether_pfs_work);
 	flush_work(&aether_pfs_work);
+	/* zram mkswap/swapon runs asynchronously so post-fs-data is not held up */
+	schedule_work(&aether_zram_work);
 }
 
 extern void ext4_unregister_sysfs(struct super_block *sb);
@@ -106,7 +115,7 @@ int nuke_ext4_sysfs(const char *mnt)
 	struct super_block *sb = path.dentry->d_inode->i_sb;
 	const char *name = sb->s_type->name;
 	if (strcmp(name, "ext4") != 0) {
-		pr_info("nuke but module aren't mounted\n");
+		pr_debug("nuke but module aren't mounted\n");
 		path_put(&path);
 		return -EINVAL;
 	}
@@ -118,7 +127,7 @@ int nuke_ext4_sysfs(const char *mnt)
 
 void on_module_mounted(void)
 {
-	pr_info("on_module_mounted!\n");
+	pr_debug("on_module_mounted!\n");
 	ksu_module_mounted = true;
 }
 
@@ -202,7 +211,7 @@ static DECLARE_DELAYED_WORK(aether_boot_work, aether_boot_work_fn);
 void on_boot_completed(void)
 {
     ksu_boot_completed = true;
-    pr_info("on_boot_completed!\n");
+    pr_debug("on_boot_completed!\n");
     track_throne(true);
     ksu_avc_spoof_late_init();
     if (atomic_cmpxchg(&aether_boot_scheduled, 0, 1) == 0)

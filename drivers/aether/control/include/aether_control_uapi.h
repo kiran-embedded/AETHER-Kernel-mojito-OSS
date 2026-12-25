@@ -3,7 +3,7 @@
  * AETHER Kernel Modular Control Framework — Userspace API (UAPI)
  * Target: Xiaomi Redmi Note 10 (mojito / sunny) | Qualcomm SM6150 (Snapdragon 678)
  *
- * Copyright (C) 2026 Project AETHER.
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  *
  * This header defines the stable, versioned userspace-to-kernel control interface.
  * All types are fixed-width to guarantee binary compatibility across 32-bit and 64-bit ABI.
@@ -74,6 +74,7 @@ enum aether_setting_id {
 	AETHER_SET_AOD_DIM_MODE             = 50,  /* bool: 0, 1 */
 	AETHER_SET_AOD_MAX_LEVEL            = 51,  /* 20 - 1024 */
 	AETHER_SET_MAX_CACHED_PROCESSES     = 52,  /* 8 - 128 (default: 32) */
+	AETHER_SET_CPU_BOOST_DUR_MS_BIG     = 53,  /* 0 - 200 ms (big cluster 6-7) */
 
 	/* ── Pro Audio Engine ── */
 	AETHER_SET_AUDIO_BYPASS             = 32,  /* bool: 0 (custom), 1 (stock) */

@@ -18,6 +18,7 @@
  * which would corrupt userspace FP register state.
  */
 
+#include <linux/atomic.h>
 #include <linux/cpuidle.h>
 #include <linux/cpu.h>
 #include <linux/jiffies.h>
@@ -40,7 +41,7 @@
 #define CPUIDLE_NAP_PROGNAME "Nap CPUIdle Governor"
 #define CPUIDLE_NAP_AUTHOR   "Masahito Suzuki"
 
-#define CPUIDLE_NAP_VERSION  "0.7.0-aether-int"
+#define CPUIDLE_NAP_VERSION  "0.7.1-aether-int"
 
 /* Governor defaults */
 #define NAP_DEFAULT_LR_MILLTHS    1     /* 0.001 = 1 millths */
@@ -57,6 +58,7 @@
 
 DEFINE_PER_CPU(struct nap_cpu_data, nap_data);
 static struct cpuidle_driver *nap_cached_drv;
+static atomic_t nap_enabled_cpus = ATOMIC_INIT(0);
 
 /* ================================================================
  * Reflect-time updates (integer-only, no FPU needed)
@@ -182,7 +184,14 @@ static int nap_select(struct cpuidle_driver *drv,
 
 	d->short_circuited = false;
 
-	if (likely(may_use_simd())) {
+	if (READ_ONCE(d->gov_mode) == NAP_MODE_COST) {
+		/*
+		 * Cost mode is pure integer with zero FPU/NEON dependency:
+		 * bypass kernel_neon_begin()/end() even if may_use_simd()
+		 * returns true.
+		 */
+		idx = nap_int_select(drv, dev, d, sleep_length_ns, latency_req);
+	} else if (likely(may_use_simd())) {
 		kernel_neon_begin();
 		idx = nap_fpu_select(drv, dev, d, sleep_length_ns, latency_req);
 		kernel_neon_end();
@@ -268,13 +277,18 @@ static int nap_enable(struct cpuidle_driver *drv,
 	 * happens on the correct CPU in its own idle context.
 	 */
 	WRITE_ONCE(nap_cached_drv, drv);
+	atomic_inc(&nap_enabled_cpus);
 	d->learning_rate_millths  = NAP_DEFAULT_LR_MILLTHS;
 	d->learn_interval = NAP_DEFAULT_INTERVAL;
 	d->max_grad_norm_millths  = NAP_DEFAULT_CLAMP_MILLTHS;
 	d->conf_millths = NAP_DEFAULT_CONF_MILLTHS;
+	d->cached_lr_q16    = nap_millths_to_q16(NAP_DEFAULT_LR_MILLTHS);
+	d->cached_clamp_q16 = nap_millths_to_q16(NAP_DEFAULT_CLAMP_MILLTHS);
+	d->cached_conf_q16  = nap_millths_to_q16(NAP_DEFAULT_CONF_MILLTHS);
 	d->gov_mode = NAP_MODE_COST;
 	d->power_profile = NAP_PROFILE_BALANCED;
 	d->latency_weight_milli = NAP_WEIGHT_BALANCED_MILLI;
+	d->int_nn_valid = false;
 
 	/*
 	 * Force a first-call refresh of the min-valid-state cache:
@@ -293,7 +307,9 @@ static int nap_enable(struct cpuidle_driver *drv,
 static void nap_disable(struct cpuidle_driver *drv,
 			struct cpuidle_device *dev)
 {
-	WRITE_ONCE(nap_cached_drv, NULL);
+	/* Keep nap_cached_drv valid across single-CPU hotplug offline */
+	if (atomic_dec_and_test(&nap_enabled_cpus))
+		WRITE_ONCE(nap_cached_drv, NULL);
 }
 
 /* ================================================================
@@ -356,8 +372,12 @@ static ssize_t learning_rate_store(struct kobject *kobj,
 	if (kstrtouint(buf, 10, &val) || val == 0 || val > 100)
 		return -EINVAL;
 
-	for_each_online_cpu(cpu)
-		per_cpu(nap_data, cpu).learning_rate_millths = val;
+	for_each_online_cpu(cpu) {
+		struct nap_cpu_data *d = &per_cpu(nap_data, cpu);
+
+		WRITE_ONCE(d->learning_rate_millths, val);
+		WRITE_ONCE(d->cached_lr_q16, nap_millths_to_q16(val));
+	}
 
 	return count;
 }
@@ -385,7 +405,7 @@ static ssize_t learn_interval_store(struct kobject *kobj,
 		return -EINVAL;
 
 	for_each_online_cpu(cpu)
-		per_cpu(nap_data, cpu).learn_interval = val;
+		WRITE_ONCE(per_cpu(nap_data, cpu).learn_interval, val);
 
 	return count;
 }
@@ -410,7 +430,7 @@ static ssize_t reset_weights_store(struct kobject *kobj,
 	 */
 	if (sysfs_streq(buf, "all")) {
 		for_each_online_cpu(cpu)
-			per_cpu(nap_data, cpu).reset_pending = true;
+			WRITE_ONCE(per_cpu(nap_data, cpu).reset_pending, true);
 		pr_info("nap: weight reset scheduled for all CPUs\n");
 		return count;
 	}
@@ -424,7 +444,7 @@ static ssize_t reset_weights_store(struct kobject *kobj,
 	}
 
 	for_each_cpu_and(cpu, mask, cpu_online_mask)
-		per_cpu(nap_data, cpu).reset_pending = true;
+		WRITE_ONCE(per_cpu(nap_data, cpu).reset_pending, true);
 
 	pr_info("nap: weight reset scheduled for CPUs %*pbl\n",
 		cpumask_pr_args(mask));
@@ -473,8 +493,12 @@ static ssize_t confidence_store(struct kobject *kobj,
 	if (kstrtouint(buf, 10, &val) || val == 0 || val >= 1000)
 		return -EINVAL;
 
-	for_each_online_cpu(cpu)
-		per_cpu(nap_data, cpu).conf_millths = val;
+	for_each_online_cpu(cpu) {
+		struct nap_cpu_data *d = &per_cpu(nap_data, cpu);
+
+		WRITE_ONCE(d->conf_millths, val);
+		WRITE_ONCE(d->cached_conf_q16, nap_millths_to_q16(val));
+	}
 
 	return count;
 }
@@ -506,7 +530,7 @@ static ssize_t mode_store(struct kobject *kobj,
 		return -EINVAL;
 
 	for_each_online_cpu(cpu)
-		per_cpu(nap_data, cpu).gov_mode = new_mode;
+		WRITE_ONCE(per_cpu(nap_data, cpu).gov_mode, new_mode);
 
 	return count;
 }
@@ -558,8 +582,8 @@ static ssize_t power_profile_store(struct kobject *kobj,
 	}
 
 	for_each_online_cpu(cpu) {
-		per_cpu(nap_data, cpu).power_profile = prof;
-		per_cpu(nap_data, cpu).latency_weight_milli = weight;
+		WRITE_ONCE(per_cpu(nap_data, cpu).power_profile, prof);
+		WRITE_ONCE(per_cpu(nap_data, cpu).latency_weight_milli, weight);
 	}
 	return count;
 }
@@ -586,8 +610,8 @@ static ssize_t latency_weight_milli_store(struct kobject *kobj,
 		return -EINVAL;
 
 	for_each_online_cpu(cpu) {
-		per_cpu(nap_data, cpu).latency_weight_milli = val;
-		per_cpu(nap_data, cpu).power_profile = NAP_PROFILE_CUSTOM;
+		WRITE_ONCE(per_cpu(nap_data, cpu).latency_weight_milli, val);
+		WRITE_ONCE(per_cpu(nap_data, cpu).power_profile, NAP_PROFILE_CUSTOM);
 	}
 	return count;
 }
@@ -601,7 +625,7 @@ static ssize_t version_show(struct kobject *kobj,
 static ssize_t simd_show(struct kobject *kobj,
 			 struct kobj_attribute *attr, char *buf)
 {
-	return sysfs_emit(buf, "int-q16+cost-v0.7\n");
+	return sysfs_emit(buf, "int-q16+cost-v0.7.1\n");
 }
 
 static struct kobj_attribute version_attr              = __ATTR_RO(version);

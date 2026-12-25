@@ -89,7 +89,7 @@ static void crown_manager(const char *apk, struct list_head *uid_data)
 		pr_err("Failed to get package name from apk dir path: %s\n", dir_path);
 		return;
 	}
-	pr_info("manager pkg: %s\n", pkg);
+	pr_debug("manager pkg: %s\n", pkg);
 	target_pkg = pkg;
 #endif
 
@@ -108,7 +108,7 @@ static void crown_manager(const char *apk, struct list_head *uid_data)
 				strscpy(ksu_managers[ksu_crowned_count].package, target_pkg, KSU_MAX_PACKAGE_NAME);
 				ksu_crowned_count++;
 			}
-			pr_info("Crowning manager: %s(uid=%d)\n", target_pkg, np->uid);
+			pr_debug("Crowning manager: %s(uid=%d)\n", target_pkg, np->uid);
 			strscpy(manager_pkg, target_pkg, sizeof(manager_pkg));
 			ksu_set_manager_appid(np->uid);
 			break;
@@ -181,7 +181,7 @@ FILLDIR_RETURN_TYPE my_actor(struct dir_context *ctx, const char *name,
 
 	if (d_type == DT_DIR && namelen >= 8 && !strncmp(name, "vmdl", 4) &&
 		!strncmp(name + namelen - 4, ".tmp", 4)) {
-		pr_info("Skipping directory: %.*s\n", namelen, name);
+		pr_debug("Skipping directory: %.*s\n", namelen, name);
 		return FILLDIR_ACTOR_CONTINUE; // Skip staging package
 	}
 
@@ -260,7 +260,7 @@ void search_manager(const char *path, int depth, struct list_head *uid_data)
 			if (!data_app_magic) {
 				if (file->f_inode->i_sb->s_magic) {
 					data_app_magic = file->f_inode->i_sb->s_magic;
-					pr_info("%s: dir: %s got magic! 0x%lx\n", __func__,
+					pr_debug("%s: dir: %s got magic! 0x%lx\n", __func__,
 							pos->dirpath, data_app_magic);
 				} else {
 					filp_close(file, NULL);
@@ -269,7 +269,7 @@ void search_manager(const char *path, int depth, struct list_head *uid_data)
 			}
 
 			if (file->f_inode->i_sb->s_magic != data_app_magic) {
-				pr_info("%s: skip: %s magic: 0x%lx expected: 0x%lx\n",
+				pr_debug("%s: skip: %s magic: 0x%lx expected: 0x%lx\n",
 						__func__, pos->dirpath,
 						file->f_inode->i_sb->s_magic, data_app_magic);
 				filp_close(file, NULL);
@@ -284,7 +284,7 @@ void search_manager(const char *path, int depth, struct list_head *uid_data)
 				goto skip_iterate;
 
 			bool is_manager = is_manager_apk(candidate_path);
-			pr_info("Found manager base.apk at path: %s, is_manager: %d\n", candidate_path, is_manager);
+			pr_debug("Found manager base.apk at path: %s, is_manager: %d\n", candidate_path, is_manager);
 
 			if (!is_manager && is_aether_control_apk(candidate_path)) {
 				struct list_head *uid_head = (struct list_head *)uid_data;
@@ -314,7 +314,7 @@ void search_manager(const char *path, int depth, struct list_head *uid_data)
 								ksu_set_aether_service_uid(appid);
 							else
 								ksu_set_aether_fps_uid(appid);
-							pr_info("Aether verified %s in /data/app (uid=%u)\n",
+							pr_debug("Aether verified %s in /data/app (uid=%u)\n",
 								aether_pkgs[k], appid);
 							break;
 						}
@@ -451,7 +451,7 @@ void track_throne(bool prune_only)
 			}
 		}
 		if (!still_installed) {
-			pr_info("Manager %s (uid=%d) uninstalled, removing!\n",
+			pr_debug("Manager %s (uid=%d) uninstalled, removing!\n",
 				ksu_managers[i].package, ksu_managers[i].uid);
 			for (j = i; j < ksu_crowned_count - 1; j++) {
 				ksu_managers[j] = ksu_managers[j + 1];
@@ -490,7 +490,7 @@ void track_throne(bool prune_only)
 					}
 				}
 				if (!crowned) {
-					pr_info("Known manager %s (uid=%d) found un-crowned, need scan!\n",
+					pr_debug("Known manager %s (uid=%d) found un-crowned, need scan!\n",
 						np->package, np->uid);
 					need_rescan = true;
 				}
@@ -547,9 +547,9 @@ void track_throne(bool prune_only)
 	}
 
 	if (need_rescan) {
-		pr_info("Searching manager in /data/app (crowned=%d)...\n", ksu_crowned_count);
+		pr_debug("Searching manager in /data/app (crowned=%d)...\n", ksu_crowned_count);
 		search_manager("/data/app", 2, &uid_list);
-		pr_info("Search finished. Crowned count: %d\n", ksu_crowned_count);
+		pr_debug("Search finished. Crowned count: %d\n", ksu_crowned_count);
 
 		/* Re-sync ksu_manager_appids and manager_pkg after search_manager discovered managers */
 		ksu_manager_count = 0;

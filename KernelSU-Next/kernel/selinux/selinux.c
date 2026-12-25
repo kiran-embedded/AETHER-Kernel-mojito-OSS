@@ -170,7 +170,7 @@ void cache_sid(void)
         pr_warn("Failed to cache kernel su domain SID: %d\n", err);
         cached_su_sid = 0;
     } else {
-        pr_info("Cached su SID: %u\n", cached_su_sid);
+        pr_debug("Cached su SID: %u\n", cached_su_sid);
     }
 
     err = security_secctx_to_secid(ZYGOTE_CONTEXT, strlen(ZYGOTE_CONTEXT),
@@ -179,7 +179,7 @@ void cache_sid(void)
         pr_warn("Failed to cache zygote SID: %d\n", err);
         cached_zygote_sid = 0;
     } else {
-        pr_info("Cached zygote SID: %u\n", cached_zygote_sid);
+        pr_debug("Cached zygote SID: %u\n", cached_zygote_sid);
     }
 
     err = security_secctx_to_secid(ADBD_CONTEXT, strlen(ADBD_CONTEXT),
@@ -188,7 +188,7 @@ void cache_sid(void)
         pr_warn("Failed to cache adbd SID: %d\n", err);
         cached_adbd_sid = 0;
     } else {
-        pr_info("Cached adbd SID: %u\n", cached_adbd_sid);
+        pr_debug("Cached adbd SID: %u\n", cached_adbd_sid);
     }
 
     err = security_secctx_to_secid(INIT_CONTEXT, strlen(INIT_CONTEXT),
@@ -197,7 +197,7 @@ void cache_sid(void)
         pr_warn("Failed to cache init SID: %d\n", err);
         cached_init_sid = 0;
     } else {
-        pr_info("Cached init SID: %u\n", cached_init_sid);
+        pr_debug("Cached init SID: %u\n", cached_init_sid);
     }
 
     err = security_secctx_to_secid(KSU_FILE_CONTEXT, strlen(KSU_FILE_CONTEXT),
@@ -206,7 +206,7 @@ void cache_sid(void)
         pr_warn("Failed to cache ksu_file SID: %d\n", err);
         ksu_file_sid = 0;
     } else {
-        pr_info("Cached ksu_file SID: %u\n", ksu_file_sid);
+        pr_debug("Cached ksu_file SID: %u\n", ksu_file_sid);
     }
 }
 
@@ -311,7 +311,7 @@ static inline void susfs_set_sid(const char *secctx_name, u32 *out_sid)
         pr_err("failed setting sid for '%s', err: %d\n", secctx_name, err);
         return;
     }
-    pr_info("sid '%u' is set for secctx_name '%s'\n", *out_sid, secctx_name);
+    pr_debug("sid '%u' is set for secctx_name '%s'\n", *out_sid, secctx_name);
 }
 
 bool susfs_is_sid_equal(const struct cred *cred, u32 sid2) {

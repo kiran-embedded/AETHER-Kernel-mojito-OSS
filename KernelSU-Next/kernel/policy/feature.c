@@ -88,7 +88,7 @@ static int force_feature_param_set(const char *val, const struct kernel_param *k
 		forced_values[id] = value;
 		set_bit(id, forced_mask);
 		set_bit(id, forced_pending);
-		pr_info("feature: %s (id=%u) forced to %llu\n", feature_names[id], id, value);
+		pr_debug("feature: %s (id=%u) forced to %llu\n", feature_names[id], id, value);
 	}
 
 	return 0;
@@ -126,7 +126,7 @@ int ksu_register_feature_handler(const struct ksu_feature_handler *handler)
 
 	feature_handlers[handler->feature_id] = handler;
 
-	pr_info("feature: registered handler for %s (id=%u)\n",
+	pr_debug("feature: registered handler for %s (id=%u)\n",
 		handler->name ? handler->name : "unknown", handler->feature_id);
 
 	mutex_unlock(&feature_mutex);
@@ -152,7 +152,7 @@ int ksu_unregister_feature_handler(u32 feature_id)
 
 	feature_handlers[feature_id] = NULL;
 
-	pr_info("feature: unregistered handler for id=%u\n", feature_id);
+	pr_debug("feature: unregistered handler for id=%u\n", feature_id);
 
 out:
 	mutex_unlock(&feature_mutex);
@@ -253,7 +253,7 @@ void __init ksu_feature_init(void)
 		feature_handlers[i] = NULL;
 	}
 
-	pr_info("feature: feature management initialized\n");
+	pr_debug("feature: feature management initialized\n");
 }
 
 void __exit ksu_feature_exit(void)
@@ -268,7 +268,7 @@ void __exit ksu_feature_exit(void)
 
 	mutex_unlock(&feature_mutex);
 
-	pr_info("feature: feature management cleaned up\n");
+	pr_debug("feature: feature management cleaned up\n");
 }
 
 bool ksu_feature_is_forced(u32 feature_id)

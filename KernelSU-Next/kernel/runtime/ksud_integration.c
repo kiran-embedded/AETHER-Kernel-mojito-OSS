@@ -125,7 +125,7 @@ static void load_module_rc_once(void)
 
 	fsize = i_size_read(file_inode(f));
 	if (fsize == 0) {
-		pr_warn("module rc: skip empty module rc\n");
+		pr_debug("module rc: skip empty module rc\n");
 		goto out_close_file;
 	}
 
@@ -311,7 +311,7 @@ int ksu_handle_execveat_ksud(int *fd, struct filename **filename_ptr,
 		char buf[16];
 		if (!init_second_stage_executed &&
 		    check_argv(*argv, 1, "second_stage", buf, sizeof(buf))) {
-			pr_info("/system/bin/init second_stage executed\n");
+			pr_debug("/system/bin/init second_stage executed\n");
 			struct callback_head *cb = kzalloc(sizeof(*cb), GFP_ATOMIC);
 			if (cb) {
 				cb->func = ksu_initialize_selinux_tw_func;
@@ -332,7 +332,7 @@ int ksu_handle_execveat_ksud(int *fd, struct filename **filename_ptr,
 		if (!init_second_stage_executed &&
 		    check_argv(*argv, 1, "--second-stage", buf, sizeof(buf))) {
 			/* This applies to versions between Android 6 ~ 7 */
-			pr_info("/init second_stage executed\n");
+			pr_debug("/init second_stage executed\n");
 			apply_kernelsu_rules();
 			setup_ksu_cred();
 			init_second_stage_executed = true;
@@ -363,7 +363,7 @@ int ksu_handle_execveat_ksud(int *fd, struct filename **filename_ptr,
 					if (!strcmp(env_name, "INIT_SECOND_STAGE") &&
 					    (!strcmp(env_value, "1") ||
 					     !strcmp(env_value, "true"))) {
-						pr_info("/init second_stage executed\n");
+						pr_debug("/init second_stage executed\n");
 						apply_kernelsu_rules();
 						setup_ksu_cred();
 						init_second_stage_executed = true;
@@ -377,7 +377,7 @@ int ksu_handle_execveat_ksud(int *fd, struct filename **filename_ptr,
 			     sizeof(app_process) - 1) && argv)) {
 		char buf[16];
 		if (check_argv(*argv, 1, "-Xzygote", buf, sizeof(buf))) {
-			pr_info("exec zygote, /data prepared, second_stage: %d\n",
+			pr_debug("exec zygote, /data prepared, second_stage: %d\n",
 				init_second_stage_executed);
 			rcu_read_lock();
 			struct task_struct *init_task =
@@ -487,7 +487,7 @@ static ssize_t read_iter_proxy(struct kiocb *iocb, struct iov_iter *to)
 	if (ksu_rc_pos >= ksu_rc_len && module_rc_pos >= (ssize_t)module_rc_len) {
 		return ret;
 	}
-	pr_info("read_iter_proxy: orig read finished, start append rc\n");
+	pr_debug("read_iter_proxy: orig read finished, start append rc\n");
 
 append_ksu_rc:
 	if (ksu_rc_pos < ksu_rc_len) {
@@ -499,11 +499,11 @@ append_ksu_rc:
 				ksu_rc_pos);
 			return ret;
 		}
-		pr_info("read_iter_proxy: append %zu\n", append_count);
+		pr_debug("read_iter_proxy: append %zu\n", append_count);
 
 		ksu_rc_pos += append_count;
 		if (ksu_rc_pos == ksu_rc_len) {
-			pr_info("read_iter_proxy: append done\n");
+			pr_debug("read_iter_proxy: append done\n");
 		}
 		ret += append_count;
 	}
@@ -515,7 +515,7 @@ append_module_rc:
 			pr_info("read_iter_proxy: module append error, appended %zd\n", module_rc_pos);
 			return ret;
 		}
-		pr_info("read_iter_proxy: append module %zu\n", append_count);
+		pr_debug("read_iter_proxy: append module %zu\n", append_count);
 		module_rc_pos += append_count;
 		ret += append_count;
 		if (module_rc_pos == (ssize_t)module_rc_len) {
@@ -602,7 +602,7 @@ static void ksu_apply_init_rc_proxy(struct file *file)
     load_module_rc_once();
 #endif
 
-    pr_info("read init.rc, comm: %s, rc_count: %zu, module_rc: %zu\n", current->comm,
+    pr_debug("read init.rc, comm: %s, rc_count: %zu, module_rc: %zu\n", current->comm,
             ksu_rc_len, module_rc_len);
 
     // Now we need to proxy the read and modify the result!
@@ -690,7 +690,7 @@ bool ksu_is_safe_mode()
 	// stop hook first!
 	ksu_stop_input_hook_runtime();
 
-	pr_info("volumedown_pressed_count: %d\n", volumedown_pressed_count);
+	pr_debug("volumedown_pressed_count: %d\n", volumedown_pressed_count);
 	if (is_volumedown_enough(volumedown_pressed_count)) {
 		// pressed over 3 times
 		pr_info("KEY_VOLUMEDOWN pressed max times, safe mode detected!\n");
@@ -780,7 +780,7 @@ static int sys_fstat_handler_pre(struct kretprobe_instance *p,
 	if (!file)
 		return 1;
 	if (is_init_rc(file)) {
-		pr_info("stat init.rc");
+		pr_debug("stat init.rc");
 		fput(file);
 		*(void **)&p->data = statbuf;
 		return 0;
@@ -821,11 +821,11 @@ static int sys_fstat_handler_post(struct kretprobe_instance *p,
 
 	if (!ksu_copy_from_user_nofault(&size, st_size_ptr, size_bytes)) {
 		new_size = size + ksu_rc_len + module_rc_len;
-		pr_info("adding ksu_rc_len: %ld -> %ld", size, new_size);
+		pr_debug("adding ksu_rc_len: %ld -> %ld", size, new_size);
 
 		// Attempt to overwrite the file size in userspace safely
 		if (!copy_to_user(st_size_ptr, &new_size, size_bytes)) {
-			pr_info("added ksu_rc_len");
+			pr_debug("added ksu_rc_len");
 		} else {
 			pr_err("add ksu_rc_len failed: statbuf 0x%lx",
 					(unsigned long)st_size_ptr);
@@ -978,7 +978,7 @@ static noinline void ksu_common_newfstat_ret(unsigned int fd_int, void **statbuf
 	}
 	fput(file);
 
-	pr_info("%s: stat init.rc \n", syscall_name);
+	pr_debug("%s: stat init.rc \n", syscall_name);
 
 	load_module_rc_once();
 
@@ -1007,10 +1007,10 @@ static noinline void ksu_common_newfstat_ret(unsigned int fd_int, void **statbuf
 	}
 
 	new_size = size + ksu_rc_len + module_rc_len;
-	pr_info("%s: adding ksu_rc_len: %ld -> %ld \n", syscall_name, size, new_size);
+	pr_debug("%s: adding ksu_rc_len: %ld -> %ld \n", syscall_name, size, new_size);
 		
 	if (!copy_to_user(st_size_ptr, &new_size, len))
-		pr_info("%s: added ksu_rc_len \n", syscall_name);
+		pr_debug("%s: added ksu_rc_len \n", syscall_name);
 	else
 		pr_info("%s: add ksu_rc_len failed: statbuf 0x%lx \n", syscall_name, (unsigned long)st_size_ptr);
 	
@@ -1046,7 +1046,7 @@ void stop_init_rc_hook()
     pr_info("unregister init_rc_hook kprobe: %d!\n", ret);
 #else
 	ksu_init_rc_hook = false;
-	pr_info("stop init_rc_hook\n");
+	pr_debug("stop init_rc_hook\n");
 #endif
 }
 
@@ -1056,7 +1056,7 @@ void stop_execve_hook()
 	bool ret = schedule_work(&stop_execve_hook_work);
 	pr_info("unregister execve kprobe: %d!\n", ret);
 #else
-	pr_info("stop execve_hook\n");
+	pr_debug("stop execve_hook\n");
 	ksu_execveat_hook = false;
 #endif
 }
@@ -1076,7 +1076,7 @@ void ksu_stop_input_hook_runtime()
 		return;
 	}
 	ksu_input_hook = false;
-	pr_info("stop input_hook\n");
+	pr_debug("stop input_hook\n");
 #endif
 }
 

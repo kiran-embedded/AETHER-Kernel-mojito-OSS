@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  * AETHER In-Kernel PowerHAL powerhint.json VFS Injector
  *
  * Embeds XOR-scrambled powerhint.json in .rodata, decodes and verifies its

@@ -314,11 +314,11 @@ compound_page_dtor * const compound_page_dtors[] = {
 
 /*
  * Aether In-Kernel Memory Architecture (Ring 0):
- * - min_free_kbytes = 7587 KB: lean atomic/critical reserve without locking excess RAM.
+ * - min_free_kbytes = 16384 KB: 16 MB atomic/critical reserve to prevent GFP_ATOMIC allocation failures under bursts.
  * - extra_free_kbytes = 30375 KB: ~30 MB kswapd headroom for smooth background reclaim.
  * - watermark_scale_factor = 200: proactive kswapd headroom without direct reclaim stalls.
  */
-int min_free_kbytes = 7587;
+int min_free_kbytes = 16384;
 int user_min_free_kbytes = -1;
 int watermark_scale_factor = 200;
 int extra_free_kbytes = 30375;
@@ -7318,7 +7318,7 @@ int __meminit init_per_zone_wmark_min(void)
 
 	if (user_min_free_kbytes <= 0) {
 		/* Aether: In-Kernel Memory Baseline (Ring 0) */
-		min_free_kbytes = 7587;
+		min_free_kbytes = 16384;
 		extra_free_kbytes = 30375;
 		watermark_scale_factor = 200;
 		percpu_pagelist_fraction = 0;
@@ -7361,8 +7361,8 @@ int min_free_kbytes_sysctl_handler(struct ctl_table *table, int write,
 		 */
 		if (extra_free_kbytes > 45000)
 			extra_free_kbytes = 30375;
-		if (min_free_kbytes < 7587)
-			min_free_kbytes = 7587;
+		if (min_free_kbytes < 16384)
+			min_free_kbytes = 16384;
 		user_min_free_kbytes = min_free_kbytes;
 		setup_per_zone_wmarks();
 	}

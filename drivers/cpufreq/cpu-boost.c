@@ -72,6 +72,9 @@ static const struct kernel_param_ops aether_bool_ops = {
 static unsigned int input_boost_ms = 67;
 module_param_cb(input_boost_ms, &aether_uint_ops, &input_boost_ms, 0644);
 
+static unsigned int input_boost_ms_big = 33;
+module_param_cb(input_boost_ms_big, &aether_uint_ops, &input_boost_ms_big, 0644);
+
 static unsigned int powerkey_input_boost_ms = 200;
 module_param_cb(powerkey_input_boost_ms, &aether_uint_ops, &powerkey_input_boost_ms, 0644);
 
@@ -82,8 +85,10 @@ static bool sched_boost_on_powerkey_input;
 module_param_cb(sched_boost_on_powerkey_input, &aether_bool_ops, &sched_boost_on_powerkey_input, 0644);
 
 static bool sched_boost_active;
+static bool powerkey_boost_active;
 
 static struct delayed_work input_boost_rem;
+static struct delayed_work input_boost_rem_big;
 static u64 last_input_time;
 #define MIN_INPUT_INTERVAL (150 * USEC_PER_MSEC)
 
@@ -236,20 +241,57 @@ static void update_policy_online(void)
 	put_online_cpus();
 }
 
-static void do_input_boost_rem(struct work_struct *work)
+static void update_policy_range(unsigned int start_cpu, unsigned int end_cpu)
 {
-	unsigned int i, ret;
+	unsigned int i;
+
+	get_online_cpus();
+	for_each_online_cpu(i) {
+		if (i >= start_cpu && i <= end_cpu) {
+			pr_debug("Updating policy for CPU%d\n", i);
+			cpufreq_update_policy(i);
+		}
+	}
+	put_online_cpus();
+}
+
+static void do_input_boost_rem_big(struct work_struct *work)
+{
+	unsigned int i;
 	struct cpu_sync *i_sync_info;
 
-	/* Reset the input_boost_min for all CPUs in the system */
-	pr_debug("Resetting input boost min for all CPUs\n");
+	pr_debug("Resetting input boost min for big CPUs (6-7)\n");
 	for_each_possible_cpu(i) {
+		if (i < 6)
+			continue;
 		i_sync_info = &per_cpu(sync_info, i);
 		i_sync_info->input_boost_min = 0;
 	}
 
-	/* Update policies for all online CPUs */
-	update_policy_online();
+	update_policy_range(6, num_possible_cpus() - 1);
+}
+
+static void do_input_boost_rem(struct work_struct *work)
+{
+	unsigned int i, ret;
+	struct cpu_sync *i_sync_info;
+	bool clear_all = powerkey_boost_active || !READ_ONCE(input_boost_ms_big);
+
+	powerkey_boost_active = false;
+
+	pr_debug("Resetting input boost min (%s)\n",
+		 clear_all ? "all CPUs" : "little CPUs 0-5");
+	for_each_possible_cpu(i) {
+		if (!clear_all && i >= 6)
+			continue;
+		i_sync_info = &per_cpu(sync_info, i);
+		i_sync_info->input_boost_min = 0;
+	}
+
+	if (clear_all)
+		update_policy_online();
+	else
+		update_policy_range(0, 5);
 
 	if (sched_boost_active) {
 		ret = sched_set_boost(0);
@@ -275,6 +317,8 @@ static void do_input_boost(struct work_struct *work)
 #endif
 
 	cancel_delayed_work_sync(&input_boost_rem);
+	cancel_delayed_work_sync(&input_boost_rem_big);
+	powerkey_boost_active = false;
 	if (sched_boost_active) {
 		sched_set_boost(0);
 		sched_boost_active = false;
@@ -284,7 +328,10 @@ static void do_input_boost(struct work_struct *work)
 	pr_debug("Setting input boost min for all CPUs\n");
 	for_each_possible_cpu(i) {
 		i_sync_info = &per_cpu(sync_info, i);
-		i_sync_info->input_boost_min = i_sync_info->input_boost_freq;
+		if (i >= 6 && !READ_ONCE(input_boost_ms_big))
+			i_sync_info->input_boost_min = 0;
+		else
+			i_sync_info->input_boost_min = i_sync_info->input_boost_freq;
 	}
 
 	/* Update policies for all online CPUs */
@@ -304,8 +351,12 @@ static void do_input_boost(struct work_struct *work)
 	devfreq_boost_kick(DEVFREQ_MSM_CPUBW);
 #endif
 
+	if (READ_ONCE(input_boost_ms_big))
+		queue_delayed_work(cpu_boost_wq, &input_boost_rem_big,
+				   msecs_to_jiffies(READ_ONCE(input_boost_ms_big)));
+
 	queue_delayed_work(cpu_boost_wq, &input_boost_rem,
-					msecs_to_jiffies(input_boost_ms));
+					msecs_to_jiffies(READ_ONCE(input_boost_ms)));
 }
 
 static void do_powerkey_input_boost(struct work_struct *work)
@@ -314,6 +365,8 @@ static void do_powerkey_input_boost(struct work_struct *work)
 	unsigned int i, ret;
 	struct cpu_sync *i_sync_info;
 	cancel_delayed_work_sync(&input_boost_rem);
+	cancel_delayed_work_sync(&input_boost_rem_big);
+	powerkey_boost_active = true;
 	if (sched_boost_active) {
 		sched_set_boost(0);
 		sched_boost_active = false;
@@ -453,12 +506,15 @@ static int cpu_boost_init(void)
 	INIT_WORK(&input_boost_work, do_input_boost);
 	INIT_WORK(&powerkey_input_boost_work, do_powerkey_input_boost);
 	INIT_DELAYED_WORK(&input_boost_rem, do_input_boost_rem);
+	INIT_DELAYED_WORK(&input_boost_rem_big, do_input_boost_rem_big);
 
-	/* AETHER: Calibrated Ring-0 CPU touch boost for SM6150 (CASS + 8ms PELT + Reflex):
-	 * Little cores (0-5) to 1017.6 MHz and Big cores (6-7) to 1017.6 MHz for 67 ms
-	 * (~4 full frames at 60 Hz) keeps UI/QS/YouTube smooth while letting Reflex handle sustained bursts.
+	/* AETHER: Calibrated asymmetric Ring-0 CPU touch boost for SM6150 (HZ=300):
+	 * Little cores (0-5): 67 ms (20 jiffies = 4 frames @ 60 Hz) @ 1017.6 MHz.
+	 * Big cores (6-7):    33 ms (10 jiffies = 2 frames @ 60 Hz) @ 1017.6 MHz,
+	 * then immediately handed back to Reflex v0.4.0 (1.25x H, TICK_NSEC).
 	 */
 	input_boost_ms = 67;
+	input_boost_ms_big = 33;
 	powerkey_input_boost_ms = 200;
 	sched_boost_on_input = 0;
 	sched_boost_on_powerkey_input = false;
@@ -488,6 +544,18 @@ unsigned int cpu_boost_get_input_boost_ms(void)
 	return input_boost_ms;
 }
 EXPORT_SYMBOL_GPL(cpu_boost_get_input_boost_ms);
+
+void cpu_boost_set_input_boost_ms_big(unsigned int ms)
+{
+	input_boost_ms_big = ms;
+}
+EXPORT_SYMBOL_GPL(cpu_boost_set_input_boost_ms_big);
+
+unsigned int cpu_boost_get_input_boost_ms_big(void)
+{
+	return input_boost_ms_big;
+}
+EXPORT_SYMBOL_GPL(cpu_boost_get_input_boost_ms_big);
 
 void cpu_boost_set_input_boost_freq(unsigned int lp_freq, unsigned int hp_freq)
 {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  * AETHER CPU Thermal Engine (Kryo 460 Gold + Silver)
  *
  * Handles Gold TSENS telemetry, predictive PD control, asymmetric deadband

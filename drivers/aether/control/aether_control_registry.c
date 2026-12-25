@@ -3,7 +3,7 @@
  * AETHER Kernel Modular Control Framework — Central Settings Registry
  * Target: Xiaomi Redmi Note 10 (mojito / sunny) | Qualcomm SM6150 (Snapdragon 678)
  *
- * Copyright (C) 2026 Project AETHER.
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  *
  * Provides a single authoritative catalog of all supported kernel controls,
  * with metadata, data types, permitted operating bounds, and duplicate checks.
@@ -53,6 +53,8 @@ int aether_get_schedutil_up_rate(struct aether_setting_req *req);
 int aether_set_schedutil_up_rate(const struct aether_setting_req *req);
 int aether_get_cpu_boost_dur(struct aether_setting_req *req);
 int aether_set_cpu_boost_dur(const struct aether_setting_req *req);
+int aether_get_cpu_boost_dur_big(struct aether_setting_req *req);
+int aether_set_cpu_boost_dur_big(const struct aether_setting_req *req);
 int aether_get_cpu_boost_freq_lp(struct aether_setting_req *req);
 int aether_set_cpu_boost_freq_lp(const struct aether_setting_req *req);
 int aether_get_cpu_boost_freq_hp(struct aether_setting_req *req);
@@ -295,6 +297,15 @@ static const struct aether_setting_entry aether_settings_table[] = {
 		.max_val   = 200,
 		.get       = aether_get_cpu_boost_dur,
 		.set       = aether_set_cpu_boost_dur,
+	},
+	{
+		.id        = AETHER_SET_CPU_BOOST_DUR_MS_BIG,
+		.name      = "cpu_boost_dur_ms_big",
+		.data_type = AETHER_TYPE_UINT32,
+		.min_val   = 0,
+		.max_val   = 200,
+		.get       = aether_get_cpu_boost_dur_big,
+		.set       = aether_set_cpu_boost_dur_big,
 	},
 	{
 		.id        = AETHER_SET_SCHED_BORE,
@@ -634,6 +645,8 @@ static const struct aether_setting_alias aether_setting_aliases[] = {
 	{ "cpu_boost_dur",         AETHER_SET_CPU_BOOST_DUR_MS },
 	{ "cpu_boost_duration",    AETHER_SET_CPU_BOOST_DUR_MS },
 	{ "cpu_boost_ms",          AETHER_SET_CPU_BOOST_DUR_MS },
+	{ "cpu_boost_dur_big",     AETHER_SET_CPU_BOOST_DUR_MS_BIG },
+	{ "cpu_boost_ms_big",      AETHER_SET_CPU_BOOST_DUR_MS_BIG },
 	{ "earpiece_boost",        AETHER_SET_EARPIECE_BOOST },
 	{ "mic_unmute_delay",      AETHER_SET_MIC_UNMUTE_DELAY },
 	{ "mic_gain_bottom",       AETHER_SET_MIC_GAIN_BOTTOM },

@@ -2,6 +2,7 @@
 #
 # Makefile for the Linux TCP/IP (INET6) layer.
 #
+ccflags-y += -O2
 
 obj-$(CONFIG_IPV6) += ipv6.o
 

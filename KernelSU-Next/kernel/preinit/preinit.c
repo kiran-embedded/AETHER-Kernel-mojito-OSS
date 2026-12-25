@@ -39,7 +39,7 @@ void __init ksu_preinit_init(void)
     ssize_t written;
 
     if (!ksu_preinit_enabled) {
-        pr_info("preinit: disabled\n");
+        pr_debug("preinit: disabled\n");
         return;
     }
 
@@ -57,7 +57,7 @@ void __init ksu_preinit_init(void)
     }
 
     ksu_preinit_file = file;
-    pr_info("preinit: runner staged (%zu bytes)\n", size);
+    pr_debug("preinit: runner staged (%zu bytes)\n", size);
 }
 
 bool ksu_preinit_enabled_param(void)
@@ -70,7 +70,7 @@ void ksu_preinit_release(void)
     struct file *file = xchg(&ksu_preinit_file, NULL);
 
     if (file) {
-        pr_info("preinit: selinux_setup not seen, dropping runner\n");
+        pr_debug("preinit: selinux_setup not seen, dropping runner\n");
         fput(file);
     }
 }
@@ -151,7 +151,7 @@ bool ksu_preinit_handle_execve(const char __user **filename_user, const char __u
         return false;
     }
 
-    pr_info("preinit: exec runner via %s\n", fd_path);
+    pr_debug("preinit: exec runner via %s\n", fd_path);
     *ret = ksu_syscall_table[orig_nr](regs);
     if (*ret < 0) {
         pr_err("preinit: exec runner failed: %ld, booting without preinit\n", *ret);

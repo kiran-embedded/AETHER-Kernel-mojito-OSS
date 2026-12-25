@@ -2,6 +2,7 @@
 /*
  * AETHER Kernel Sandwiched Control Subsystem v1.6.1
  * Author: Kiran_Embedded
+ * Copyright (C) 2026 kiran-embedded <https://github.com/kiran-embedded>
  *
  * Module: Display Enhancements & AMOLED Eye-Care Engine
  *

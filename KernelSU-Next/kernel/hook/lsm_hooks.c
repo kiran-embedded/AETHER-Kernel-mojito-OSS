@@ -152,7 +152,7 @@ void __init ksu_lsm_hook_init(void)
 	// https://elixir.bootlin.com/linux/v4.10.17/source/include/linux/lsm_hooks.h#L1892
 	security_add_hooks(ksu_hooks, ARRAY_SIZE(ksu_hooks));
 #endif
-	pr_info("LSM hooks initialized.\n");
+	pr_debug("LSM hooks initialized.\n");
 }
 #else
 void __init ksu_lsm_hook_init(void)

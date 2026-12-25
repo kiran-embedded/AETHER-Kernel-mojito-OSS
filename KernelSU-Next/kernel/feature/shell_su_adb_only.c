@@ -64,7 +64,7 @@ static int shell_su_adb_only_feature_set(u64 value)
     } else {
         static_key_disable(&ksu_shell_su_adb_only.key);
     }
-    pr_info("shell_su_adb_only: set to %d\n", enable);
+    pr_debug("shell_su_adb_only: set to %d\n", enable);
     return 0;
 }
 

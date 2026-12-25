@@ -221,13 +221,17 @@ static inline int cpufreq_set_governor_by_name(unsigned int cpu, const char *buf
 #ifdef CONFIG_CPU_BOOST
 void cpu_boost_set_input_boost_ms(unsigned int ms);
 unsigned int cpu_boost_get_input_boost_ms(void);
+void cpu_boost_set_input_boost_ms_big(unsigned int ms);
+unsigned int cpu_boost_get_input_boost_ms_big(void);
 void cpu_boost_set_input_boost_freq(unsigned int lp_freq, unsigned int hp_freq);
 void cpu_boost_get_input_boost_freq(unsigned int *lp_freq, unsigned int *hp_freq);
 void cpu_boost_kick(void);
 bool cpu_boost_within_input(unsigned int window_ms);
 #else
 static inline void cpu_boost_set_input_boost_ms(unsigned int ms) {}
-static inline unsigned int cpu_boost_get_input_boost_ms(void) { return 40; }
+static inline unsigned int cpu_boost_get_input_boost_ms(void) { return 67; }
+static inline void cpu_boost_set_input_boost_ms_big(unsigned int ms) {}
+static inline unsigned int cpu_boost_get_input_boost_ms_big(void) { return 33; }
 static inline void cpu_boost_set_input_boost_freq(unsigned int lp_freq, unsigned int hp_freq) {}
 static inline void cpu_boost_get_input_boost_freq(unsigned int *lp_freq, unsigned int *hp_freq)
 {

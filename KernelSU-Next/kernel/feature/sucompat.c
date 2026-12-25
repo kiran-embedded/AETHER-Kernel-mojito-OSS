@@ -53,7 +53,7 @@ static int su_compat_feature_set(u64 value)
 {
 	bool enable = value != 0;
 	ksu_su_compat_enabled = enable;
-	pr_info("su_compat: set to %d\n", enable);
+	pr_debug("su_compat: set to %d\n", enable);
 	return 0;
 }
 
@@ -97,7 +97,7 @@ int ksu_handle_faccessat(int *dfd, const char __user **filename_user,
 
 	if (unlikely(!memcmp(path, su, sizeof(su)))) {
 		ksu_compat_sulog('a');
-		pr_info("faccessat su->sh!\n");
+		pr_debug("faccessat su->sh!\n");
 		*filename_user = sh_user_path();
 	}
 
@@ -127,7 +127,7 @@ int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags)
 
 	if (unlikely(!memcmp(path, su, sizeof(su)))) {
 		ksu_compat_sulog('s');
-		pr_info("newfstatat su->sh!\n");
+		pr_debug("newfstatat su->sh!\n");
 		*filename_user = sh_user_path();
 	}
 
@@ -178,7 +178,7 @@ static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
 
 	ksu_compat_sulog('x');
 
-    pr_info("sys_execve su found\n");
+    pr_debug("sys_execve su found\n");
 	pending_sucompat = ksu_sulog_capture_sucompat(*filename_user, argv_user, GFP_KERNEL);
     *filename_user = ksud_user_path();
 
@@ -258,7 +258,7 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
 	if (likely(memcmp(filename->name, su, sizeof(su))))
 		return 0;
 
-	pr_info("do_execveat_common su found\n");
+	pr_debug("do_execveat_common su found\n");
 
 	pending_root = ksu_sulog_capture_root_execve_kern(filename->name, sucompat_argv, GFP_KERNEL);
 
