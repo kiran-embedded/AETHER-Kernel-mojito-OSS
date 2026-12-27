@@ -2467,6 +2467,7 @@ static void rcu_spawn_one_nocb_kthread(struct rcu_state *rsp, int cpu)
 	t = kthread_run(rcu_nocb_kthread, rdp_spawn,
 			"rcuo%c/%d", rsp->abbr, cpu);
 	BUG_ON(IS_ERR(t));
+	set_cpus_allowed_ptr(t, cpu_lp_mask);
 	WRITE_ONCE(rdp_spawn->nocb_kthread, t);
 }
 
