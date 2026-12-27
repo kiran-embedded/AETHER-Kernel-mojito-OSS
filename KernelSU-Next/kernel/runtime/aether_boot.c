@@ -550,7 +550,7 @@ static void setup_cgroups_and_hw(void)
 	/* Cpusets */
 	write_str("/dev/cpuset/top-app/cpus", "0-7");
 	write_str("/dev/cpuset/foreground/cpus", "0-7");
-	write_str("/dev/cpuset/background/cpus", "0-5");
+	write_str("/dev/cpuset/background/cpus", "0-3");
 	write_str("/dev/cpuset/system-background/cpus", "0-5");
 	write_str("/dev/cpuset/restricted/cpus", "0-3");
 
@@ -593,7 +593,7 @@ static void setup_cgroups_and_hw(void)
 	write_str("/proc/sys/kernel/sched_schedstats", "0");
 	write_str("/sys/power/pm_async", "1");
 	write_str("/proc/sys/net/ipv4/tcp_fastopen", "3");
-	write_str("/sys/devices/platform/soc/884000.i2c/i2c-1/1-0038/fts_glove_mode", "1");
+	write_str("/sys/devices/platform/soc/884000.i2c/i2c-1/1-0038/fts_glove_mode", "0");
 	write_str("/sys/block/sda/queue/read_ahead_kb", "128");
 
 	/* Haptics & Fastcharge */
