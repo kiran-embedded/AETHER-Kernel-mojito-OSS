@@ -23,7 +23,7 @@
 #include <crypto/internal/scompress.h>
 
 
-#define ZSTD_DEF_LEVEL	5
+#define ZSTD_DEF_LEVEL	3
 
 struct zstd_ctx {
 	zstd_cctx *cctx;
@@ -100,15 +100,12 @@ static void zstd_decomp_exit(struct zstd_ctx *ctx)
 
 static int __zstd_init(void *ctx)
 {
-	int ret;
-
-	ret = zstd_comp_init(ctx);
-	if (ret)
-		return ret;
-	ret = zstd_decomp_init(ctx);
-	if (ret)
-		zstd_comp_exit(ctx);
-	return ret;
+	/*
+	 * Allocate only the decompression context upfront so decompress-only
+	 * per-CPU streams (e.g. ZRAM secondary comps) do not permanently pin
+	 * unused compression workspaces in RAM.
+	 */
+	return zstd_decomp_init(ctx);
 }
 
 static void *zstd_alloc_ctx(struct crypto_scomp *tfm)
@@ -161,6 +158,16 @@ static int __zstd_compress(const u8 *src, unsigned int slen,
 	size_t out_len;
 	struct zstd_ctx *zctx = ctx;
 	const zstd_parameters params = zstd_params();
+
+	if (unlikely(!zctx->cctx)) {
+		int ret;
+
+		if (in_atomic() || irqs_disabled())
+			return -ENOMEM;
+		ret = zstd_comp_init(zctx);
+		if (ret)
+			return ret;
+	}
 
 	out_len = zstd_compress_cctx(zctx->cctx, dst, *dlen, src, slen, &params);
 	if (zstd_is_error(out_len))

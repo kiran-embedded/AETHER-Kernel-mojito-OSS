@@ -1176,7 +1176,9 @@ static int zram_recompress(struct zram *zram, u32 index, struct page *page,
 		return 0;
 
 	cur_prio = zram_get_priority(zram, index);
-	if (cur_prio + 1 > prio_max)
+	while (prio_max > cur_prio && !zram->comps[prio_max])
+		prio_max--;
+	if (prio_max <= cur_prio)
 		return 0;
 	if (!zram_has_higher_comp(zram, cur_prio))
 		return 0;
@@ -1197,6 +1199,14 @@ static int zram_recompress(struct zram *zram, u32 index, struct page *page,
 	if (ret)
 		return ret;
 
+	/*
+	 * Release the slot lock while running higher-ratio compression and
+	 * allocating the replacement object so foreground reads/writes on
+	 * other CPUs are never blocked by zstd. The caller contract keeps
+	 * the slot lock held on return.
+	 */
+	zram_slot_unlock(zram, index);
+
 	/* Find the highest-priority algorithm that drops a zsmalloc size class. */
 	class_idx_old = zs_lookup_class_index(zram->mem_pool, comp_len_old);
 	best_class_idx = class_idx_old;
@@ -1208,10 +1218,15 @@ static int zram_recompress(struct zram *zram, u32 index, struct page *page,
 			if (!zram->comps[prio])
 				continue;
 
-			zstrm = zcomp_stream_get(zram->comps[prio]);
-			src = kmap_atomic(page);
-			ret = zcomp_compress(zstrm, src, &comp_len_new);
-			kunmap_atomic(src);
+			/*
+			 * Preemptible single stream + direct-mapped page address:
+			 * BORE can preempt zstd immediately with zero stall.
+			 */
+			zstrm = zcomp_recomp_stream_get(zram->comps[prio]);
+			if (!zstrm)
+				continue;
+			ret = zcomp_compress(zstrm, page_address(page),
+					     &comp_len_new);
 
 			if (!ret && comp_len_new < huge_class_size) {
 				class_idx_new = zs_lookup_class_index(
@@ -1229,28 +1244,39 @@ static int zram_recompress(struct zram *zram, u32 index, struct page *page,
 					}
 				}
 			}
-			zcomp_stream_put(zram->comps[prio]);
+			zcomp_recomp_stream_put(zram->comps[prio]);
 		}
 
 		if (!best_prio) {
 			/* Same or larger zsmalloc class; do not revisit this slot. */
-			zram_set_flag(zram, index, ZRAM_INCOMPRESSIBLE);
+			zram_slot_lock(zram, index);
+			if (zram_get_handle(zram, index) == handle_old &&
+			    !zram_test_flag(zram, index, ZRAM_SAME) &&
+			    !zram_test_flag(zram, index, ZRAM_WB) &&
+			    !zram_test_flag(zram, index, ZRAM_UNDER_WB) &&
+			    zram_get_priority(zram, index) == cur_prio)
+				zram_set_flag(zram, index, ZRAM_INCOMPRESSIBLE);
 			return 0;
 		}
 		if (threshold && best_len > threshold) {
 			if (have_stream)
-				zcomp_stream_put(zram->comps[best_prio]);
+				zcomp_recomp_stream_put(zram->comps[best_prio]);
+			zram_slot_lock(zram, index);
 			return 0;
 		}
 
 		/* Re-run only if an earlier algorithm won before prio_max. */
 		if (!have_stream) {
-			zstrm = zcomp_stream_get(zram->comps[best_prio]);
-			src = kmap_atomic(page);
-			ret = zcomp_compress(zstrm, src, &comp_len_new);
-			kunmap_atomic(src);
+			zstrm = zcomp_recomp_stream_get(zram->comps[best_prio]);
+			if (!zstrm) {
+				zram_slot_lock(zram, index);
+				return 0;
+			}
+			ret = zcomp_compress(zstrm, page_address(page),
+					     &comp_len_new);
 			if (ret || comp_len_new > best_len) {
-				zcomp_stream_put(zram->comps[best_prio]);
+				zcomp_recomp_stream_put(zram->comps[best_prio]);
+				zram_slot_lock(zram, index);
 				return 0;
 			}
 			best_len = comp_len_new;
@@ -1261,14 +1287,28 @@ static int zram_recompress(struct zram *zram, u32 index, struct page *page,
 			GFP_NOWAIT | __GFP_NOWARN |
 			__GFP_HIGHMEM | __GFP_MOVABLE | __GFP_CMA);
 	if (!handle_new) {
-		zcomp_stream_put(zram->comps[best_prio]);
+		zcomp_recomp_stream_put(zram->comps[best_prio]);
+		zram_slot_lock(zram, index);
 		return 0;
 	}
 
 	dst = zs_map_object(zram->mem_pool, handle_new, ZS_MM_WO);
 	memcpy(dst, zstrm->buffer, best_len);
 	zs_unmap_object(zram->mem_pool, handle_new);
-	zcomp_stream_put(zram->comps[best_prio]);
+	zcomp_recomp_stream_put(zram->comps[best_prio]);
+
+	zram_slot_lock(zram, index);
+	if (zram_get_handle(zram, index) != handle_old ||
+	    zram_test_flag(zram, index, ZRAM_HUGE) != was_huge ||
+	    zram_get_obj_size(zram, index) != comp_len_old ||
+	    zram_test_flag(zram, index, ZRAM_SAME) ||
+	    zram_test_flag(zram, index, ZRAM_WB) ||
+	    zram_test_flag(zram, index, ZRAM_UNDER_WB) ||
+	    zram_test_flag(zram, index, ZRAM_INCOMPRESSIBLE) ||
+	    zram_get_priority(zram, index) != cur_prio) {
+		zs_free(zram->mem_pool, handle_new);
+		return 0;
+	}
 
 	zs_free(zram->mem_pool, handle_old);
 	if (was_huge) {
@@ -1322,7 +1362,8 @@ static void zram_recompress_work(struct work_struct *work)
 	unsigned long nr_pages, index, scanned, processed, batch;
 	int old_nice;
 	bool did_work = false;
-	cpumask_t little_mask;
+	cpumask_t little_mask, saved_mask;
+	bool affinity_changed = false;
 
 	if (zram->recomp_stop)
 		return;
@@ -1349,8 +1390,11 @@ static void zram_recompress_work(struct work_struct *work)
 		cpumask_clear(&little_mask);
 		for (cpu = 0; cpu < 6; cpu++)
 			cpumask_set_cpu(cpu, &little_mask);
-		if (cpumask_intersects(&little_mask, cpu_online_mask))
+		if (cpumask_intersects(&little_mask, cpu_online_mask)) {
+			cpumask_copy(&saved_mask, &current->cpus_allowed);
 			set_cpus_allowed_ptr(current, &little_mask);
+			affinity_changed = true;
+		}
 	}
 
 	page = alloc_page(GFP_NOWAIT | __GFP_NOWARN);
@@ -1384,6 +1428,8 @@ static void zram_recompress_work(struct work_struct *work)
 	 * blocking foreground I/O or burning batch budget.
 	 */
 	if (zram->recomp_primed) {
+		s64 saved_before = atomic64_read(&zram->stats.recomp_saved_bytes);
+
 		index = zram->recomp_cursor;
 		if (index >= nr_pages)
 			index = 0;
@@ -1407,8 +1453,13 @@ static void zram_recompress_work(struct work_struct *work)
 			cond_resched();
 		}
 		zram->recomp_cursor = index;
-		if (processed > 0)
+		if (processed > 0) {
 			did_work = true;
+			/* Coalesce fragmented zspages to hand freed RAM back. */
+			if ((atomic64_read(&zram->stats.recomp_saved_bytes) -
+			     saved_before) >= (256 * 1024))
+				zs_compact(zram->mem_pool);
+		}
 	}
 
 	index = zram->mark_cursor;
@@ -1420,7 +1471,7 @@ static void zram_recompress_work(struct work_struct *work)
 		if (zram_slot_trylock(zram, index)) {
 			if (zram_allocated(zram, index) &&
 			    (zram_test_flag(zram, index, ZRAM_HUGE) ||
-			     zram_get_obj_size(zram, index) >= 1024) &&
+			     zram_get_obj_size(zram, index) >= 1536) &&
 			    !zram_test_flag(zram, index, ZRAM_RECOMP_CANDIDATE) &&
 			    !zram_test_flag(zram, index, ZRAM_WB) &&
 			    !zram_test_flag(zram, index, ZRAM_UNDER_WB) &&
@@ -1453,7 +1504,8 @@ out:
 		queue_delayed_work(zram->recomp_wq, &zram->recomp_work,
 			round_jiffies_relative(msecs_to_jiffies(
 				CONFIG_ZRAM_AUTO_RECOMP_INTERVAL * 1000)));
-	set_cpus_allowed_ptr(current, cpu_possible_mask);
+	if (affinity_changed)
+		set_cpus_allowed_ptr(current, &saved_mask);
 	set_user_nice(current, old_nice);
 }
 #endif
@@ -1809,6 +1861,11 @@ static int __zram_bvec_read(struct zram *zram, struct page *page, u32 index,
 	}
 
 	size = zram_get_obj_size(zram, index);
+#ifdef CONFIG_ZRAM_AUTO_RECOMP
+	/* Page is actively read; keep it on the fast compressor for now. */
+	if (zram_test_flag(zram, index, ZRAM_RECOMP_CANDIDATE))
+		zram_clear_flag(zram, index, ZRAM_RECOMP_CANDIDATE);
+#endif
 
 	src = zs_map_object(zram->mem_pool, handle, ZS_MM_RO);
 	if (size == PAGE_SIZE) {

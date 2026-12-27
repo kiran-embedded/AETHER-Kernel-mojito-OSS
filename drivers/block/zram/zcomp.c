@@ -127,6 +127,28 @@ void zcomp_stream_put(struct zcomp *comp)
 	put_cpu_ptr(comp->stream);
 }
 
+/*
+ * Preemptible single-stream accessor for background recompression.
+ * Callers MUST NOT hold atomic locks (e.g., zram_slot_lock).
+ */
+struct zcomp_strm *zcomp_recomp_stream_get(struct zcomp *comp)
+{
+	mutex_lock(&comp->recomp_lock);
+	if (unlikely(!comp->recomp_stream)) {
+		comp->recomp_stream = zcomp_strm_alloc(comp);
+		if (!comp->recomp_stream) {
+			mutex_unlock(&comp->recomp_lock);
+			return NULL;
+		}
+	}
+	return comp->recomp_stream;
+}
+
+void zcomp_recomp_stream_put(struct zcomp *comp)
+{
+	mutex_unlock(&comp->recomp_lock);
+}
+
 int zcomp_compress(struct zcomp_strm *zstrm,
 		const void *src, unsigned int *dst_len)
 {
@@ -194,6 +216,8 @@ static int zcomp_init(struct zcomp *comp)
 {
 	int ret;
 
+	mutex_init(&comp->recomp_lock);
+	comp->recomp_stream = NULL;
 	comp->stream = alloc_percpu(struct zcomp_strm *);
 	if (!comp->stream)
 		return -ENOMEM;
@@ -212,6 +236,8 @@ void zcomp_destroy(struct zcomp *comp)
 {
 	cpuhp_state_remove_instance(CPUHP_ZCOMP_PREPARE, &comp->node);
 	free_percpu(comp->stream);
+	if (comp->recomp_stream)
+		zcomp_strm_free(comp->recomp_stream);
 	kfree(comp);
 }
 

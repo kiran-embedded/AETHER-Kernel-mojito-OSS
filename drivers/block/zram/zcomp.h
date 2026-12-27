@@ -10,6 +10,8 @@
 #ifndef _ZCOMP_H_
 #define _ZCOMP_H_
 
+#include <linux/mutex.h>
+
 struct zcomp_strm {
 	/* compression/decompression buffer */
 	void *buffer;
@@ -19,6 +21,8 @@ struct zcomp_strm {
 /* dynamic per-device compression frontend */
 struct zcomp {
 	struct zcomp_strm * __percpu *stream;
+	struct mutex recomp_lock;
+	struct zcomp_strm *recomp_stream;
 	const char *name;
 	struct hlist_node node;
 };
@@ -33,6 +37,9 @@ void zcomp_destroy(struct zcomp *comp);
 
 struct zcomp_strm *zcomp_stream_get(struct zcomp *comp);
 void zcomp_stream_put(struct zcomp *comp);
+
+struct zcomp_strm *zcomp_recomp_stream_get(struct zcomp *comp);
+void zcomp_recomp_stream_put(struct zcomp *comp);
 
 int zcomp_compress(struct zcomp_strm *zstrm,
 		const void *src, unsigned int *dst_len);
