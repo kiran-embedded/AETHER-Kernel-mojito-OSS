@@ -54,7 +54,7 @@ DEFINE_PER_CPU_SHARED_ALIGNED(struct rq, runqueues);
  * Number of tasks to iterate in a single balance run.
  * Limited because this is done with IRQs disabled.
  */
-const_debug unsigned int sysctl_sched_nr_migrate = 32;
+const_debug unsigned int sysctl_sched_nr_migrate = 8;
 
 /*
  * period over which we average the RT time consumption, measured
@@ -2390,6 +2390,8 @@ static void __init sched_init_bore(void) {
 	init_task.se.curr_burst_penalty = 0;
 	init_task.se.burst_penalty = 0;
 	init_task.se.burst_score = 0;
+	init_task.se.child_burst = 0;
+	init_task.se.child_burst_cnt = 0;
 	init_task.se.child_burst_last_cached = 0;
 }
 
@@ -2397,6 +2399,8 @@ void inline sched_fork_bore(struct task_struct *p) {
 	p->se.burst_time = 0;
 	p->se.curr_burst_penalty = 0;
 	p->se.burst_score = 0;
+	p->se.child_burst = 0;
+	p->se.child_burst_cnt = 0;
 	p->se.child_burst_last_cached = 0;
 }
 
@@ -2412,7 +2416,11 @@ static inline bool task_is_inheritable(struct task_struct *p) {
 }
 
 static inline bool child_burst_cache_expired(struct task_struct *p, u64 now) {
-	u64 expiration_time =
+	u64 expiration_time;
+
+	if (!p->se.child_burst_last_cached)
+		return true;
+	expiration_time =
 		p->se.child_burst_last_cached + sched_burst_cache_lifetime;
 	return ((s64)(expiration_time - now) < 0);
 }
@@ -2508,6 +2516,8 @@ static inline void inherit_burst(struct task_struct *p) {
 static void sched_post_fork_bore(struct task_struct *p) {
 	if (p->sched_class == &fair_sched_class)
 		inherit_burst(p);
+	else
+		p->se.prev_burst_penalty = 0;
 	p->se.burst_penalty = p->se.prev_burst_penalty;
 }
 #endif // CONFIG_SCHED_BORE
@@ -6781,7 +6791,7 @@ void __init sched_init(void)
 
 #ifdef CONFIG_SCHED_BORE
 	sched_init_bore();
-	pr_info("BORE (Burst-Oriented Response Enhancer) CPU Scheduler modification 5.1.0 by Masahito Suzuki\n");
+	pr_info("BORE (Burst-Oriented Response Enhancer) CPU Scheduler modification 5.1.0 (+v6/v7 tuning & CFS fixes) by Masahito Suzuki\n");
 #endif // CONFIG_SCHED_BORE
 
 	sched_clock_init();
